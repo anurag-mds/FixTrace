@@ -67,8 +67,18 @@ Sign in as administrator and select **Infrastructure analytics**. Operational re
 - A recurrence requires a distinct parent-child link and verified parent deterioration. Repeated observations alone do not multiply it. Return counts follow explicit ancestors only. Default review rules flag every linked return, active disputes, chains of at least two returns, unresolved reports at least 14 days old, and pending verification at least three days after completion. Days are elapsed 24-hour periods. These adjustable review thresholds are design choices.
 - Spatial grouping sorts by reference. The first unused report starts a group and later points join the first qualifying anchor within 250 metres by default. Haversine uses a 6,371 km spherical radius. The grouping depends on anchor order, avoids transitive chaining, and costs up to O(n²) distance checks. The schematic uses relative local coordinates only. Missing coordinates and differences in reporting activity limit interpretation.
 
+## Local Civic Copilot (Ollama + Qwen3 1.7B)
+
+Open http://127.0.0.1:8000/#copilot to describe a civic problem naturally in English, Hindi or Hinglish, or query an `FT-…` reference.
+
+- **Architecture**: `backend/inference.py` sends only the resident's text to local Ollama (`http://127.0.0.1:11434`, model `qwen3:1.7b`, no paid cloud APIs) with strict JSON schema extraction (`Extraction` and `Reply` Pydantic models), rate limiting and a concurrency lock. The model receives no credentials, database handles or tools. `backend/copilot.py` applies defense-in-depth input checks and handles `track`, `durability` and `inspection` queries deterministically from SQLite records.
+- **Setup**: Install Ollama locally, pull the model (`ollama pull qwen3:1.7b`) and ensure the Ollama service is running on `127.0.0.1:11434` before starting `uvicorn`.
+- **Confirmation & authorization boundaries**: When the model extracts `prepare` with street and landmark (or requests clarification if mandatory fields are missing), the backend issues a short-lived, single-owner gate token in `confirmations` for an authenticated `resident` session. The UI renders an editable draft preview (including optional coordinates and photo) with an explicit review checkbox. `POST /api/copilot/confirm` requires `confirmed: true`, an authenticated `resident` session, and a matching unused or retried `request_id` gate token; officers, administrators and guests receive `403`/`401` and cannot submit via Copilot. `inspection` queries require `administrator`, and `track`/`durability` queries enforce `require_reporter` for residents and guests.
+- **Offline fallback**: `GET /api/copilot/status` reports model availability and lock state. When Ollama is unavailable, the UI switches to an offline status banner and links directly to the manual `#report` form while keeping rule-based `FT-…` reference checks active.
+- **Measured inference latencies** (`tests/copilot_live.py --cold`, `qwen3:1.7b` on local hardware): cold English `22.09 s`; warm English `3.66 s`, warm Hindi `8.16 s`, warm Hinglish `4.85 s`, warm missing-location prompt `3.48 s`, warm unsupported prompt `3.70 s`.
+
 ## Verification
-With the build ready and port 8127 free, install test tools if missing and run:
+Build the frontend first (`npm.cmd --prefix frontend run build`) and install test tools if missing:
 
 ```powershell
 & $python -m pip install playwright httpx
@@ -79,8 +89,25 @@ With the build ready and port 8127 free, install test tools if missing and run:
 & $python tests/users.py
 & $python tests/migration.py
 & $python tests/analytics_check.py
-# Optional HTTPS loopback check on port 8128 with the installed cryptography package.
+& $python tests/copilot_mock.py
+& $python tests/copilot_browser.py
+# Explicit live Ollama benchmark (requires local Ollama with qwen3:1.7b):
+& $python tests/copilot_live.py --cold
+# Optional HTTPS loopback check on port 8128 with the installed cryptography package:
 & $python tests/transport.py
 ```
 
-Tests use synthetic reports, isolated databases and screenshots in tests/artifacts. They stop and restart the test server without touching the demo database.
+Tests use synthetic reports, isolated databases, ephemeral local test ports (`tests/support.py` binds port `0` to avoid Windows `TIME_WAIT` port collisions) and screenshots in `tests/artifacts`. `frontend/Analytics.tsx` uses `onMouseMove` rather than `onMouseEnter` on spatial group buttons so scrolling during keyboard focus does not override the highlighted group under a stationary pointer.
+
+Latest verified test results (all 10 suites + production build passing):
+- Frontend build (`tsc --noEmit && vite build`): PASS (`12.17 s`).
+- `tests/check.py`: PASS (desktop & mobile submission, lookup, officer transitions, live polling, network recovery, validation, restart persistence).
+- `tests/verify.py`: PASS (interval bounds, missing evidence, chronology errors, verification, disputes, intact checks, independent issues, recurrence links, example scenarios).
+- `tests/polish.py`: PASS (recovery codes, throttling, expiry, migration, clipboard, mobile layout order, queue filters, keyboard & hover plot controls, zero console/page errors).
+- `tests/users.py`: PASS (registration, RBAC, staff provisioning, incremental sync, offline draft, lost-ack retry deduplication, GPS, private photos, notifications, suspension, session expiry).
+- `tests/migration.py`: PASS (pre-account SQLite migration and repeated startup).
+- `tests/analytics_check.py`: PASS (admin gate, 84-case synthetic isolation, SQLite aggregation, Haversine grouping, desktop/mobile plots, rule adjustments).
+- `tests/transport.py`: PASS (private LAN address guard, TLS verification, secure cookies).
+- `tests/copilot_mock.py`: PASS (intent allowlist, injection filters, confirmation gate, role auth, invalid JSON and unavailable model handling).
+- `tests/copilot_browser.py`: PASS (mobile offline fallback, live `qwen3:1.7b` extraction, GPS attachment + confirmation, tracking link, workspace & officer queue sync, officer confirmation block, zero browser errors).
+- `tests/copilot_live.py --cold`: PASS (cold English `22.09 s`; warm English `3.66 s`, Hindi `8.16 s`, Hinglish `4.85 s`, Missing `3.48 s`, Unsupported `3.70 s`).
