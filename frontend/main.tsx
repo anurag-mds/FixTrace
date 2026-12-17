@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {MapPinCheck,ArrowRight,Copy,RefreshCw,HardHat,Search,Check,Construction,Trash2,Lightbulb,Droplets,Waves,Ellipsis} from 'lucide-react'
 import {api,categories,stages,nextAction,type RecordDetail} from './api'
 import Officer from './Officer'
+import {Evidence,Example,Resident} from './Evidence'
 import './style.css'
 
 function Lookup(){
@@ -30,6 +31,7 @@ function Report(){
       setBusy(true)
       try{
         const record=await api<RecordDetail>('reports','',{...data,request_id:id.current})
+        localStorage.setItem(record.ref,id.current)
         location.hash='track/'+record.ref+'?new'
       }catch(err){setError((err as Error).message);setBusy(false)}
     }}>
@@ -47,7 +49,7 @@ function Report(){
       <button>{busy?'Submitting…':'Submit report'}<ArrowRight/></button>
       </fieldset>
     </form></section>
-    <aside><div className="drawing"><strong>Report it.<br/>Track it. Verify it.</strong><Street/></div><Lookup/></aside>
+    <aside><div className="drawing"><strong>Report it.<br/>Track it. Verify it.</strong><Street/></div><Lookup/><a className="jump mx-6 mb-6" href="#example">Explore synthetic repair example →</a></aside>
   </div>
 }
 
@@ -72,7 +74,8 @@ function Track({refId,fresh}:{refId:string,fresh:boolean}){
     if(pending.current)return
     pending.current=true
     setLoading(true)
-    try{setData(await api<RecordDetail>('reports/'+refId));setError('')}
+    try{const latest=await api<RecordDetail>('reports/'+refId)
+      setData(old=>old&&old.events.length>latest.events.length?old:latest);setError('')}
     catch(err){setError((err as Error).message)}
     finally{pending.current=false;setLoading(false)}
   }
@@ -93,14 +96,16 @@ function Track({refId,fresh}:{refId:string,fresh:boolean}){
     {!data&&!error&&<p>Loading record…</p>}
     {data&&<>
       <article><b>{data.street} · {data.landmark}</b><p>{data.description}</p></article>
+      <Resident data={data} update={setData}/>
+      {data.lifetime.repair&&<Evidence history={data}/>}
       <h2>Maintenance record</h2>
       <ol>{data.events.map((event,i)=><li key={event.status}><Check/><b>{event.status}</b>
         <time>{new Date(event.at).toLocaleString('en-IN')}</time>
-        <p>{i===data.events.length-1&&i>0&&<strong>Latest officer update · </strong>}{event.note}</p></li>)}</ol>
+        <p>{i>0&&event===[...data.events].reverse().find(e=>stages.includes(e.status))&&<strong>Latest officer update · </strong>}{event.note}</p></li>)}</ol>
     </>}
   </section><aside>{data&&<div className="summary" aria-live="polite">
     <small>Current status</small><h2>{data.status}</h2>
-    <b>Next action</b><p>{nextAction[stages.indexOf(data.status)]}</p>
+    <b>Next action</b><p>{data.linked?'Follow the linked complaint.':data.status==='Verified'?'Record a condition check when you inspect the site.':data.status==='Reopened'?'Officer review requested.':data.status==='Repair Completed'?'Awaiting Resident Verification':nextAction[stages.indexOf(data.status)]}</p>
     <p className="text-sm">Auto-refresh every 3 seconds</p>
   </div>}<Lookup/></aside></div>
 }
@@ -114,7 +119,7 @@ function App(){
     <a aria-current={route.startsWith('#track')} href="#track">Track</a>
     <a aria-current={route==='#officer'} href="#officer"><HardHat/>Officer demo</a>
   </nav></header>
-  <main key={route}>{route==='#officer'?<Officer/>:route==='#track'?<section className="max-w-lg mx-auto"><Lookup/></section>:route.startsWith('#track/')&&refId?<Track refId={refId} fresh={route.endsWith('?new')}/>:<Report/>}</main>
+  <main key={route}>{route==='#example'?<Example/>:route==='#officer'?<Officer/>:route==='#track'?<section className="max-w-lg mx-auto"><Lookup/></section>:route.startsWith('#track/')&&refId?<Track refId={refId} fresh={route.endsWith('?new')}/>:<Report/>}</main>
   <footer>FixTrace · Local demonstration only. No reports are sent to government agencies.</footer></>
 }
 createRoot(document.getElementById('root')!).render(<App/>)

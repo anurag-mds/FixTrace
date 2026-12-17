@@ -11,7 +11,7 @@ export default function Officer(){
   const [error,setError]=useState('')
   const list=rows.filter(r=>(!category||r.category===category)&&(!status||r.status===status))
   const current=list.find(r=>r.ref===selected)||list[0]
-  const next=current&&stages[stages.indexOf(current.status)+1]
+  const next=current&&(current.status==='Reopened'?stages[1]:current.status==='Verified'?undefined:stages[stages.indexOf(current.status)+1])
 
   async function run(task:()=>Promise<void>){
     setBusy(true);setError('')
@@ -39,7 +39,7 @@ export default function Officer(){
             <option value="">All categories</option>{categories.map(c=><option key={c}>{c}</option>)}
           </select>
           <select aria-label="Status" value={status} onChange={e=>setStatus(e.target.value)}>
-            <option value="">All statuses</option>{stages.map(c=><option key={c}>{c}</option>)}
+            <option value="">All statuses</option>{[...stages,'Verified','Reopened'].map(c=><option key={c}>{c}</option>)}
           </select>
         </div>
         <div className="flex gap-2 mb-4">
@@ -48,7 +48,7 @@ export default function Officer(){
         </div>
         <div className="max-h-80 overflow-auto">{list.map(r=>
           <button key={r.ref} className="row" aria-pressed={current===r} onClick={()=>select(r.ref)}>
-            {r.category} · {r.street}<br/><code>{r.ref}</code><br/>{r.status}
+            {r.category} · {r.street}<br/><code>{r.ref}</code><br/>{r.status}{!!r.review&&' · Engineering review'}
           </button>)}
           {!current&&<p>No complaints to show.</p>}
         </div>
@@ -56,6 +56,8 @@ export default function Officer(){
       {current&&<aside className="p-6" key={current.ref+current.status}>
         <small>{current.status}</small><h2>{current.category}</h2>
         <code>{current.ref}</code>
+        {!!current.review&&<p className="flag">Recurring defect · Engineering review recommended</p>}
+        <a className="jump" href={'#track/'+current.ref}>View repair history</a>
         <p>{current.street} · {current.landmark}</p><p>{current.description}</p>
         {next?<form onSubmit={e=>{
           e.preventDefault()
