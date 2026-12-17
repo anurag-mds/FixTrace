@@ -1,80 +1,51 @@
-from contextlib import contextmanager
-from datetime import datetime, timezone
 import os
-from pathlib import Path
 import secrets
 import sqlite3
 from typing import Literal
-from hashlib import sha256
 import time
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, UUID4
 from .lifetime import example, lifetime
 
-ROOT = Path(__file__).resolve().parents[1]
-DB = os.getenv("FIXTRACE_DB", str(ROOT / "backend/fixtrace.sqlite"))
+from .storage import ROOT, database, digest, now, audit
+from .accounts import router as accounts, identity
+from .operations import router as operations, queue_rows, compressed_photo
 KEY = os.getenv("FIXTRACE_KEY")
-if not KEY:
-    path = ROOT / ".officer-key"
-    if not path.exists():
-        with path.open("x") as file:
-            file.write(secrets.token_urlsafe(18))
-    KEY = path.read_text().strip()
-if not KEY:
-    raise RuntimeError("Empty officer key")
 
 STAGES = ["Reported", "Acknowledged", "In Progress", "Repair Completed"]
-app = FastAPI()
+app = FastAPI(docs_url=None, redoc_url=None)
+app.include_router(accounts)
+app.include_router(operations)
 
 
-def digest(value):
-    return sha256(str(value).encode()).hexdigest()
+@app.exception_handler(RequestValidationError)
+async def invalid(request, exc):
+    return JSONResponse({"detail":"Check required fields, lengths and formats."}, status_code=422)
 
 
-@contextmanager
-def database():
-    db = sqlite3.connect(DB)
-    db.row_factory = sqlite3.Row
-    try:
-        db.execute("PRAGMA foreign_keys=ON")
-        with db:
-            yield db
-    finally:
-        db.close()
-
-
-with database() as db:
-    db.executescript("""
-        CREATE TABLE IF NOT EXISTS complaints(
-          ref TEXT PRIMARY KEY, request_id TEXT UNIQUE NOT NULL,
-          category TEXT NOT NULL, street TEXT NOT NULL, landmark TEXT NOT NULL,
-          description TEXT NOT NULL, status TEXT NOT NULL, created TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS events(
-          id INTEGER PRIMARY KEY, ref TEXT NOT NULL REFERENCES complaints(ref),
-          status TEXT NOT NULL, note TEXT NOT NULL, at TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS history ON events(ref,id);
-        CREATE TABLE IF NOT EXISTS recurrences(
-          parent TEXT PRIMARY KEY REFERENCES complaints(ref),
-          child TEXT UNIQUE NOT NULL REFERENCES complaints(ref)
-        );
-        CREATE TABLE IF NOT EXISTS recovery(
-          ref TEXT PRIMARY KEY REFERENCES complaints(ref),
-          hash TEXT NOT NULL, expires INTEGER NOT NULL,
-          attempts INTEGER DEFAULT 0, window_start INTEGER DEFAULT 0
-        );
-        CREATE TABLE IF NOT EXISTS grants(
-          ref TEXT REFERENCES complaints(ref), hash TEXT NOT NULL,
-          PRIMARY KEY(ref,hash)
-        );
-    """)
-    # Existing P1 browsers retain their original UUID capability.
-    db.execute("BEGIN IMMEDIATE")
-    for row in db.execute("SELECT ref,request_id FROM complaints WHERE length(request_id)=36").fetchall():
-        db.execute("UPDATE complaints SET request_id=? WHERE ref=?", (digest(row[1]), row[0]))
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    server_host = request.scope.get("server", ("",))[0]
+    if request.url.hostname not in {"localhost", "127.0.0.1", "::1", server_host}:
+        return JSONResponse({"detail":"Use the configured host address."}, status_code=403)
+    if request.url.scheme != "https" and request.client.host not in ("127.0.0.1", "::1"):
+        return JSONResponse({"detail":"Use HTTPS for network access."}, status_code=403)
+    origin = request.headers.get("origin")
+    if origin and origin != str(request.base_url).rstrip("/"):
+        return JSONResponse({"detail":"Invalid origin."}, status_code=403)
+    if int(request.headers.get("content-length","0")) > 2_100_000:
+        return JSONResponse({"detail":"Attachment too large."}, status_code=413)
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+    return response
 
 
 class Input(BaseModel):
@@ -88,11 +59,15 @@ class Report(Input):
     street: str = Field(min_length=2, max_length=120)
     landmark: str = Field(min_length=2, max_length=120)
     description: str = Field(min_length=5, max_length=800)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    photo: str | None = Field(default=None,max_length=2_000_000)
 
 
 class Update(Input):
     status: str
     note: str = Field(min_length=3, max_length=500)
+    photo: str | None = Field(default=None,max_length=2_000_000)
 
 
 class Observation(Input):
@@ -104,13 +79,29 @@ class Observation(Input):
     child_id: UUID4 | None = None
 
 
-def officer(authorization: str = Header("")):
-    if not secrets.compare_digest(authorization.encode(), ("Bearer " + KEY).encode()):
-        raise HTTPException(401, "Invalid officer key.")
+def legacy_mode(db, request):
+    return bool(KEY and request.client.host=="127.0.0.1" and
+                not db.execute("SELECT 1 FROM users WHERE role!='resident'").fetchone())
 
 
-def now():
-    return datetime.now(timezone.utc).isoformat()
+@app.get("/api/demo-enabled")
+def demo_enabled(request: Request):
+    with database() as db:
+        return legacy_mode(db, request)
+
+
+def officer(db, request, authorization):
+    if legacy_mode(db, request) and secrets.compare_digest(authorization.encode(), ("Bearer "+KEY).encode()):
+        return "demo officer"
+    return identity(db, request, "officer")["name"]
+
+
+def event(db, ref, kind, note, at, actor, photo=None):
+    cursor = db.execute("INSERT INTO events(ref,status,note,at,actor) VALUES(?,?,?,?,?)",
+                        (ref,kind,note,at,actor))
+    if photo:
+        db.execute("INSERT INTO photos VALUES(?,?)", (cursor.lastrowid,compressed_photo(photo)))
+    audit(db,actor,kind,ref)
 
 
 def detail(db, ref):
@@ -128,59 +119,84 @@ def detail(db, ref):
     return result
 
 
-def insert_report(db, report, at):
+def insert_report(db, report, at, owner=None, actor=None):
+    if (report.latitude is None) != (report.longitude is None):
+        raise HTTPException(422, "Provide both coordinates.")
     ref = "FT-" + secrets.token_hex(10).upper()
     db.execute("INSERT INTO complaints VALUES(?,?,?,?,?,?,?,?)",
                (ref, digest(report.request_id), report.category, report.street, report.landmark,
                 report.description, STAGES[0], at))
-    db.execute("INSERT INTO events(ref,status,note,at) VALUES(?,?,?,?)",
-               (ref, STAGES[0], "Resident report received.", at))
+    db.execute("INSERT INTO work(ref,owner,latitude,longitude) VALUES(?,?,?,?)",
+               (ref,owner,report.latitude,report.longitude))
+    event(db,ref,STAGES[0],"Resident report received.",at,actor or owner or "guest "+ref,report.photo)
     return ref
 
 
 @app.post("/api/reports")
-def create(report: Report):
+def create(report: Report, request: Request):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         token = digest(report.request_id)
+        user = identity(db,request)
+        owner = user["name"] if user and user["role"]=="resident" else None
+        expected = request.headers.get("x-reporter")
+        if expected and expected != (owner or "-"):
+            raise HTTPException(401,"Sign back into your account before retrying.")
         previous = db.execute("SELECT ref FROM complaints WHERE request_id=?", (token,)).fetchone()
         if previous:
             record = detail(db, previous["ref"])
-            if any(record[k] != v for k, v in report.model_dump(exclude={"request_id"}).items()):
+            if (db.execute("SELECT owner FROM work WHERE ref=?", (record["ref"],)).fetchone()[0]!=owner or
+                any(record[k] != v for k, v in report.model_dump(include={"category","street","landmark","description"}).items())):
                 raise HTTPException(409, "Submission already used.")
             return record
-        return detail(db, insert_report(db, report, now()))
+        return detail(db, insert_report(db, report, now(), owner))
 
 
 @app.get("/api/reports/{ref}")
-def read(ref: str):
+def read(ref: str, request: Request, since: int = -1):
     with database() as db:
         db.execute("BEGIN")
-        return detail(db, ref.upper())
+        if since > 0 and db.execute("SELECT count(*) FROM events WHERE ref=?", (ref.upper(),)).fetchone()[0] == since:
+            return {"unchanged":True}
+        result = detail(db, ref.upper())
+        user = identity(db,request)
+        if user and db.execute("SELECT 1 FROM work WHERE ref=? AND owner=?", (ref.upper(),user["name"])).fetchone():
+            result["mine"] = True
+        return result
 
 
-@app.get("/api/queue", dependencies=[Depends(officer)])
-def queue():
+@app.get("/api/queue")
+def queue(request: Request, authorization: str = Header("")):
     with database() as db:
-        return [dict(r) for r in db.execute(
-            """SELECT ref,category,street,landmark,description,status,created,
-               EXISTS(SELECT 1 FROM recurrences WHERE child=ref) AS recurring,
-               EXISTS(SELECT 1 FROM recurrences WHERE parent=ref OR child=ref) AS review
-               FROM complaints ORDER BY created DESC""")]
+        officer(db,request,authorization)
+        return queue_rows(db)
 
 
-@app.post("/api/reports/{ref}/status", dependencies=[Depends(officer)])
-def advance(ref: str, update: Update):
+@app.post("/api/reports/{ref}/status")
+def advance(ref: str, update: Update, request: Request, authorization: str = Header("")):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
+        actor = officer(db,request,authorization)
         current = detail(db, ref)["status"]
+        assigned = db.execute("SELECT assigned FROM work WHERE ref=?", (ref,)).fetchone()[0]
+        if assigned and actor != assigned:
+            raise HTTPException(403,"Assigned to another officer.")
+        if not assigned and actor!="demo officer":
+            if current in ("Repair Completed","Verified"):
+                raise HTTPException(409,"Work already completed.")
+            db.execute("UPDATE work SET assigned=? WHERE ref=?", (actor,ref))
+            audit(db,actor,"accepted responsibility",ref)
+        if update.photo and update.status!="Repair Completed":
+            raise HTTPException(422,"Photos are accepted at completion.")
+        if update.status=="Progress note" and current in ("Acknowledged","In Progress"):
+            event(db,ref,update.status,update.note,now(),actor)
+            return detail(db,ref)
         allowed = dict(zip(STAGES, STAGES[1:]))
         allowed["Reopened"] = "Acknowledged"
         if update.status != allowed.get(current):
             raise HTTPException(409, "Invalid transition. Refresh the queue.")
         db.execute("UPDATE complaints SET status=? WHERE ref=?", (update.status, ref))
-        db.execute("INSERT INTO events(ref,status,note,at) VALUES(?,?,?,?)",
-                   (ref, update.status, update.note, now()))
+        event(db,ref,update.status,update.note,now(),actor,update.photo)
         return detail(db, ref)
 
 
@@ -189,22 +205,26 @@ def demo(preset: Literal["A", "B", "C"] = "A"):
     return example(preset)
 
 
-def require_reporter(db, ref, authorization):
+def require_reporter(db, ref, authorization, request):
     token = digest(authorization.removeprefix("Bearer "))
-    owner = db.execute("SELECT request_id FROM complaints WHERE ref=?", (ref,)).fetchone()
+    user = identity(db, request)
+    owner = db.execute("SELECT request_id,owner FROM complaints JOIN work USING(ref) WHERE ref=?", (ref,)).fetchone()
+    if owner and user and owner["owner"]==user["name"]:
+        return user["name"]
     if not authorization.startswith("Bearer ") or not owner or not (
-        secrets.compare_digest(token, owner[0]) or
+        (not owner["owner"] and secrets.compare_digest(token, owner[0])) or
         db.execute("SELECT 1 FROM grants WHERE ref=? AND hash=?", (ref, token)).fetchone()
     ):
         raise HTTPException(403, "Reporter access required.")
+    return "reporter "+ref
 
 
 @app.post("/api/reports/{ref}/recovery")
-def issue_code(ref: str, authorization: str = Header("")):
-    from fastapi.responses import JSONResponse
+def issue_code(ref: str, request: Request, authorization: str = Header("")):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
-        require_reporter(db, ref, authorization)
+        actor = require_reporter(db, ref, authorization, request)
+        audit(db,actor,"issued transfer",ref)
         code = secrets.token_hex(16)
         db.execute("INSERT OR REPLACE INTO recovery(ref,hash,expires) VALUES(?,?,?)",
                    (ref, digest(code), int(time.time()) + 900))
@@ -234,6 +254,7 @@ def redeem(ref: str, device: Device, authorization: str = Header("")):
             ):
                 db.execute("INSERT OR IGNORE INTO grants VALUES(?,?)", (ref, digest(device.credential)))
                 db.execute("DELETE FROM recovery WHERE ref=?", (ref,))
+                audit(db,"reporter "+ref,"redeemed transfer",ref)
                 return {"ok": True}
             db.execute("UPDATE recovery SET attempts=?,window_start=? WHERE ref=?",
                        (attempts + 1, start, ref))
@@ -241,10 +262,11 @@ def redeem(ref: str, device: Device, authorization: str = Header("")):
 
 
 @app.post("/api/reports/{ref}/observe")
-def observe(ref: str, item: Observation, authorization: str = Header("")):
+def observe(ref: str, item: Observation, request: Request, authorization: str = Header("")):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
-        require_reporter(db, ref, authorization)
+        actor = require_reporter(db, ref, authorization, request)
+        owner = db.execute("SELECT owner FROM work WHERE ref=?", (ref,)).fetchone()[0]
         record = detail(db, ref)
         action = item.action
         allowed = {"Repair Completed": {"confirm", "unchecked", "dispute"},
@@ -267,7 +289,9 @@ def observe(ref: str, item: Observation, authorization: str = Header("")):
             if not new:
                 raise HTTPException(422, "Enter independent issue details.")
             try:
-                child = insert_report(db, new, at)
+                child = insert_report(db,new,at,owner if action=="returned" or owner==actor else None,actor)
+                if owner and owner!=actor and action=="returned":
+                    db.execute("INSERT INTO grants VALUES(?,?)",(child,digest(new.request_id)))
             except sqlite3.IntegrityError:
                 raise HTTPException(409, "Report already submitted.")
             if action == "returned":
@@ -283,9 +307,12 @@ def observe(ref: str, item: Observation, authorization: str = Header("")):
         }[action]
         if action in ("confirm", "dispute"):
             db.execute("UPDATE complaints SET status=? WHERE ref=?", (kind, ref))
-        db.execute("INSERT INTO events(ref,status,note,at) VALUES(?,?,?,?)", (ref, kind, note, at))
+        event(db,ref,kind,note,at,actor)
         try:
-            return {"record": detail(db, ref), "created": child}
+            result = detail(db, ref)
+            if actor==owner:
+                result["mine"]=True
+            return {"record": result, "created": child}
         except ValueError:
             raise HTTPException(409, "Invalid time order. Check server clock.")
 

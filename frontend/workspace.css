@@ -1,0 +1,28 @@
+.sync,.userbar,.metrics{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.sync{margin:auto;width:min(1080px,92%);padding:12px 0;border-bottom:1px solid #ccd3ca;font-size:14px}
+.sync a{font-weight:600;margin-right:auto;overflow-wrap:anywhere}
+.sync span[role=status]{font-weight:bold;color:#006b54}
+.account{max-width:470px;margin:auto}
+.userbar{overflow-wrap:anywhere}
+.userbar button{margin:10px 0}
+.entry{display:block;height:auto;padding:14px 0;border-bottom:1px solid #cbd2cb;overflow-wrap:anywhere}
+a.entry:hover{background:#e7eee6}
+.entry code{display:block;color:var(--green);padding-top:6px}
+.metrics{background:#004c3f;color:white;padding:20px;margin:0 0 24px;border-radius:8px;text-transform:capitalize}
+.metrics b{display:block;font-size:28px;line-height:1.15}
+.extras{margin:18px 0}
+.extras input[type=file]{font-size:14px}
+.officer aside img{max-height:250px;object-fit:contain;margin-top:12px}
+@media(max-width:600px){
+  nav{gap:10px;font-size:13px}
+  .brand{font-size:16px}
+  .brand svg{width:24px;height:24px}
+  .account,.sync{overflow-wrap:anywhere}
+  .sync{font-size:12px;gap:6px}
+  .sync a{width:100%}
+}
+@media(max-width:390px){
+  nav{gap:8px;font-size:12px}
+  .brand svg{display:none}
+  .brand{font-size:15px}
+}

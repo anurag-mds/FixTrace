@@ -3,7 +3,7 @@ import {ClipboardList,ClipboardCheck,HardHat,Wrench,BadgeCheck,MessageSquareWarn
 import {api,stages,type History} from './api'
 
 const icons:Record<string,typeof Eye>={
-  Reported:ClipboardList,Acknowledged:ClipboardCheck,'In Progress':HardHat,
+  Reported:ClipboardList,Acknowledged:ClipboardCheck,'In Progress':HardHat,'Progress note':ClipboardList,
   'Repair Completed':Wrench,Verified:BadgeCheck,Reopened:MessageSquareWarning,
   'Damage observed':TriangleAlert,'Still intact':Eye,Unchecked:Clock,'Different nearby problem':MapPin
 }
@@ -11,7 +11,7 @@ function date(value:string|null){
   return value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'Unknown'
 }
 export function Events({events,linked}:{events:History['events'],linked?:string|null}){
-  const last=[...events].reverse().find(e=>stages.slice(1).includes(e.status))
+  const last=[...events].reverse().find(e=>e.status==='Progress note'||stages.slice(1).includes(e.status))
   return <ol>{events.map((event,i)=>{
     const Icon=icons[event.status]||Eye
     return <li key={i} data-kind={event.status}><Icon aria-hidden="true"/><b>{event.status}</b>

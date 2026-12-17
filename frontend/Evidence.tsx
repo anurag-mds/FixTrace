@@ -4,7 +4,7 @@ import {api,categories,type RecordDetail} from './api'
 export {Evidence,Example,Events} from './Timeline'
 
 export function Resident({data,update}:{data:RecordDetail,update:(value:RecordDetail)=>void}){
-  const token=localStorage.getItem(data.ref)
+  const token=data.mine?'':localStorage.getItem(data.ref)
   const [mode,setMode]=useState('')
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
@@ -12,7 +12,7 @@ export function Resident({data,update}:{data:RecordDetail,update:(value:RecordDe
   const pending=data.status==='Repair Completed'
   const verified=data.status==='Verified'
   async function submit(action:string,fields:Record<string,unknown>={}){
-    if(!token||busy)return
+    if(token===null||busy)return
     setBusy(true);setError('');setMessage('')
     const id=crypto.randomUUID()
     const body={action,version:data.events.length,
@@ -22,7 +22,7 @@ export function Resident({data,update}:{data:RecordDetail,update:(value:RecordDe
       const result=await api<{record:RecordDetail,created:string|null}>('reports/'+data.ref+'/observe',token,body)
       update(result.record);setMode('')
       if(result.created){
-        localStorage.setItem(result.created,id)
+        if(!data.mine)localStorage.setItem(result.created,id)
         if(action==='different')location.hash='track/'+result.created+'?new'
       }
       setMessage(action==='unchecked'?'Still awaiting your check.':'Observation saved.')
@@ -39,7 +39,7 @@ export function Resident({data,update}:{data:RecordDetail,update:(value:RecordDe
     {error&&<p role="alert">{error}</p>}
     {(pending||verified)&&!data.linked&&<fieldset disabled={busy} className="observations">
       <h2>{pending?'Verify the repair':'Record a condition check'}</h2>
-      {!token?<p>Read only. Restore reporter access to record a check.</p>:
+      {token===null?<p>Read only. Restore reporter access to record a check.</p>:
       !mode?<div className="flex flex-wrap gap-2">
         {pending?<><button onClick={()=>submit('confirm')}>Repair confirmed</button>
           <button className="outlineBtn" onClick={()=>setMode('dispute')}>Problem still exists</button>

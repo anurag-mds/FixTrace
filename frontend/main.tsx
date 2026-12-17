@@ -7,6 +7,9 @@ import Officer from './Officer'
 import {Evidence,Example,Events,Resident} from './Evidence'
 import './style.css'
 import './step06.css'
+import {Account,useWorkspace} from './Workspace'
+import {Photo,Position,type Coordinates} from './Attachments'
+import './workspace.css'
 
 function Lookup(){
   return <form onSubmit={e=>{
@@ -20,35 +23,59 @@ function Lookup(){
   </form>
 }
 
-function Report(){
+type Draft={request_id:string,category:string,street:string,landmark:string,description:string,
+  position?:Coordinates,photo?:string,pending?:boolean}
+
+function Report({owner,refresh}:{owner:string,refresh:()=>void}){
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
-  const id=useRef(crypto.randomUUID())
+  const storage='draft:'+owner
+  const [draft,setDraft]=useState<Draft>(()=>JSON.parse(sessionStorage.getItem(storage)||'null')||
+    {request_id:crypto.randomUUID(),category:categories[0],street:'',landmark:'',description:''})
+  const currentDraft=useRef(draft)
+  function save(next:Draft){
+    currentDraft.current=next
+    setDraft(next)
+    try{sessionStorage.setItem(storage,JSON.stringify(next))}
+    catch{setError('Browser storage is full. Keep this page open or remove the photo.')}
+  }
+  function edit(fields:Partial<Draft>){
+    setError('')
+    save({...currentDraft.current,...fields,request_id:crypto.randomUUID(),pending:false})
+  }
   return <div className="layout">
     <section><small>Resident services</small><h1>Report an issue</h1>
-    <form onChange={()=>{id.current=crypto.randomUUID();setError('')}} onSubmit={async e=>{
+    <form onSubmit={async e=>{
       e.preventDefault()
       if(busy)return
-      const data=Object.fromEntries(new FormData(e.currentTarget))
+      const {position,pending,...data}=draft
+      save({...draft,pending:true})
       setBusy(true)
       try{
-        const record=await api<RecordDetail>('reports','',{...data,request_id:id.current})
-        localStorage.setItem(record.ref,id.current)
+        const record=await api<RecordDetail>('reports','',{...data,...position},{'X-Reporter':owner})
+        if(owner==='-')localStorage.setItem(record.ref,draft.request_id)
+        sessionStorage.removeItem(storage)
+        refresh()
         location.hash='track/'+record.ref+'?new'
       }catch(err){setError((err as Error).message);setBusy(false)}
     }}>
       <fieldset disabled={busy}><legend>Issue category</legend>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{categories.map((name,i)=>{
         const Icon=[Construction,Trash2,Lightbulb,Droplets,Waves,Ellipsis][i]
-        return <label className="choice" key={name}><input type="radio" name="category" value={name} required defaultChecked={!i}/><Icon/>{name}</label>
+        return <label className="choice" key={name}><input type="radio" name="category" value={name} required checked={name===draft.category} onChange={()=>edit({category:name})}/><Icon/>{name}</label>
       })}</div>
       <div className="grid sm:grid-cols-2 gap-x-4">
-        <label>Street or locality<input name="street" placeholder="e.g. Station Road" required minLength={2} maxLength={120}/></label>
-        <label>Nearby landmark<input name="landmark" placeholder="e.g. Main college gate" required minLength={2} maxLength={120}/></label>
+        <label>Street or locality<input name="street" value={draft.street} onChange={e=>edit({street:e.target.value})} placeholder="e.g. Station Road" required minLength={2} maxLength={120}/></label>
+        <label>Nearby landmark<input name="landmark" value={draft.landmark} onChange={e=>edit({landmark:e.target.value})} placeholder="e.g. Main college gate" required minLength={2} maxLength={120}/></label>
       </div>
-      <label>Description<textarea name="description" required minLength={5} maxLength={800} placeholder="What’s wrong? Include details that help locate the issue."/></label>
+      <label>Description<textarea name="description" value={draft.description} onChange={e=>edit({description:e.target.value})} required minLength={5} maxLength={800} placeholder="What’s wrong? Include details that help locate the issue."/></label>
+      <details className="extras"><summary>Optional location and photo</summary>
+        <Position value={draft.position} change={position=>edit({position})}/>
+        <Photo value={draft.photo} change={photo=>edit({photo})}/>
+      </details>
+      {draft.pending&&!busy&&<p className="flag" role="status">Pending submission · No confirmation yet. Retry unchanged to avoid duplicates.</p>}
       {error&&<p role="alert">{error}</p>}
-      <button>{busy?'Submitting…':'Submit report'}<ArrowRight/></button>
+      <button>{busy?'Submitting…':draft.pending?'Retry submission':'Submit report'}<ArrowRight/></button>
       </fieldset>
     </form></section>
     <aside><div className="drawing"><strong>Report it.<br/>Track it. Verify it.</strong><Street/></div><a className="featured" href="#example"><span>Explore repair timelines<br/><em>Three synthetic scenarios</em></span><ArrowRight/></a><Lookup/></aside>
@@ -71,17 +98,34 @@ function Track({refId,fresh}:{refId:string,fresh:boolean}){
   const [error,setError]=useState('')
   const [copy,setCopy]=useState('Copy tracking link')
   const [loading,setLoading]=useState(false)
+  const known=useRef(-1)
   const pending=useRef(false)
+  const failures=useRef(0)
+  const [last,setLast]=useState('')
   async function refresh(){
     if(pending.current)return
     pending.current=true
     setLoading(true)
-    try{const latest=await api<RecordDetail>('reports/'+refId)
-      setData(old=>old&&old.events.length>latest.events.length?old:latest);setError('')}
-    catch(err){setError((err as Error).message)}
+    try{
+      const latest=await api<RecordDetail|{unchanged:true}>('reports/'+refId+'?since='+known.current)
+      if('events' in latest){
+        known.current=latest.events.length
+        setData(old=>old&&old.events.length>latest.events.length?old:latest)
+      }
+      setError('')
+      failures.current=0;setLast(new Date().toLocaleTimeString())}
+    catch(err){failures.current++;setError((err as Error).message)}
     finally{pending.current=false;setLoading(false)}
   }
-  useEffect(()=>{refresh();const timer=setInterval(refresh,3000);return ()=>clearInterval(timer)},[])
+  useEffect(()=>{
+    let closed=false,timer=0
+    async function poll(){
+      await refresh()
+      if(!closed)timer=window.setTimeout(poll,Math.min(30000,3000*2**failures.current))
+    }
+    poll();window.addEventListener('online',refresh)
+    return ()=>{closed=true;clearTimeout(timer);window.removeEventListener('online',refresh)}
+  },[])
   const link=location.href.split('?')[0]
   useEffect(()=>{
     if(copy==='Copy tracking link')return
@@ -92,7 +136,7 @@ function Track({refId,fresh}:{refId:string,fresh:boolean}){
     {data&&<div className="summary" role="status" aria-atomic="true">
     <small>Current status</small><h2>{data.status}</h2>
     <b>Next action</b><p>{data.linked?'Follow the new report for repair updates.':data.status==='Verified'?'Record a condition check when you inspect the site.':data.status==='Reopened'?'Officer review requested.':data.status==='Repair Completed'?'Awaiting Resident Verification':nextAction[stages.indexOf(data.status)]}</p>
-    <p className="text-sm">Auto-refresh every 3 seconds</p>
+    <p className="text-sm">{error?'Reconnecting':'Live'} · Last sync {last}</p>
   </div>}
     <section className="record">
     <small>{fresh?'Report submitted':'Complaint record'}</small>
@@ -116,22 +160,34 @@ function Track({refId,fresh}:{refId:string,fresh:boolean}){
     </>}
     </section>
     <aside>
-      {data&&<Recovery refId={data.ref}/>}
+      {data&&<Recovery refId={data.ref} mine={data.mine}/>}
       <Lookup/>
     </aside>
   </div>
 }
 
 function App(){
+  const state=useWorkspace()
+  const {user,ready,offline,last}=state
   const [route,setRoute]=useState(location.hash)
   useEffect(()=>{window.onhashchange=()=>{setRoute(location.hash);window.scrollTo(0,0)}},[])
   const refId=route.split('?')[0].split('/')[1]
   return <><header><nav><a className="brand" href="#report"><MapPinCheck/>FixTrace</a>
-    <a aria-current={!route||route==='#report'} href="#report">Report</a>
+    {(!user||user.role==='resident')&&<a aria-current={!route||route==='#report'} href="#report">Report</a>}
     <a aria-current={route.startsWith('#track')} href="#track">Track</a>
-    <a aria-current={route==='#officer'} href="#officer"><HardHat/>Officer demo</a>
+    {(!user||user.role==='officer')&&<a aria-current={route==='#officer'} href="#officer"><HardHat/>Officer</a>}
+    <a aria-current={route==='#account'} href="#account">{user?.role==='resident'?'My reports':'Account'}</a>
   </nav></header>
-  <main key={route}>{route==='#example'?<Example/>:route==='#officer'?<Officer/>:route==='#track'?<section className="max-w-lg mx-auto"><Lookup/></section>:route.startsWith('#track/')&&refId?<Track refId={refId} fresh={route.endsWith('?new')}/>:<Report/>}</main>
-  <footer>FixTrace · Local demonstration only. No reports are sent to government agencies.</footer></>
+  {user&&<div className="sync"><a href="#account">{user.name} / {user.role}</a>
+    <span role="status">{offline?'Reconnecting':last?'Live':'Connecting'}</span>
+    <span>Last sync {last||'pending'}</span></div>}
+  <main key={route}>
+    {!ready?<p role="status">{offline?'Reconnecting to the local server...':'Checking session...'}</p>:
+    route==='#account'?<Account state={state}/>:route==='#example'?<Example/>:
+    route==='#officer'?<Officer state={state}/>:route==='#track'?<section className="max-w-lg mx-auto"><Lookup/></section>:
+    route.startsWith('#track/')&&refId?<Track refId={refId} fresh={route.endsWith('?new')}/>:
+    user&&user.role!=='resident'?<Account state={state}/>:<Report owner={user?.name||'-'} refresh={state.refresh}/>}
+  </main>
+  <footer>FixTrace · Local service. No automatic forwarding to government agencies.</footer></>
 }
 createRoot(document.getElementById('root')!).render(<App/>)

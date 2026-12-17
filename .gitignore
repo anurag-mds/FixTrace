@@ -11,4 +11,9 @@ venv/
 artifacts/
 *.log
 .officer-key
+*.pem
+*.key
+*.crt
+*.pfx
+*.p12
 
