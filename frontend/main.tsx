@@ -10,6 +10,7 @@ import './step06.css'
 import {Account,useWorkspace} from './Workspace'
 import {Photo,Position,type Coordinates} from './Attachments'
 import './workspace.css'
+import './analytics.css'
 
 function Lookup(){
   return <form onSubmit={e=>{

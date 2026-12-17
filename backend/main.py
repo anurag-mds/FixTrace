@@ -14,12 +14,14 @@ from .lifetime import example, lifetime
 from .storage import ROOT, database, digest, now, audit
 from .accounts import router as accounts, identity
 from .operations import router as operations, queue_rows, compressed_photo
+from .analytics import router as analytics
 KEY = os.getenv("FIXTRACE_KEY")
 
 STAGES = ["Reported", "Acknowledged", "In Progress", "Repair Completed"]
 app = FastAPI(docs_url=None, redoc_url=None)
 app.include_router(accounts)
 app.include_router(operations)
+app.include_router(analytics)
 
 
 @app.exception_handler(RequestValidationError)

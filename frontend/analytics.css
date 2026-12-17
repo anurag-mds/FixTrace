@@ -1,0 +1,58 @@
+.intelligence{max-width:980px;margin:auto}
+.intelligence h2{margin:36px 0 6px}
+.intelligence p{color:#42564e}
+.intelligence .switcher,.intelligence .rules{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+.switcher button{border:1px solid #006b54;color:#006b54;background:white}
+.switcher button[aria-pressed=true]{color:white;background:#006b54}
+.intelligence .source{position:sticky;top:0;z-index:3;padding:12px 14px;background:#e0efe7;margin:14px 0;font-weight:600}
+.intelligence .source.flag{background:#ffebc2}
+.intelligence details{padding:12px 0;border-block:1px solid var(--line);margin-top:18px}
+.intelligence summary svg{display:inline-block;vertical-align:middle;width:18px}
+.rules label{flex:1;min-width:134px}
+.numbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:#bccdc3;border:1px solid #bccdc3;margin-top:16px}
+.numbers>div{display:block;background:white;padding:18px;border:none}
+.numbers dt:before{display:none}
+.numbers dd{font-size:32px;color:#005743;font-weight:700;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.numbers p,.comparison span,.intelligence .flag{font-size:14px;line-height:1.45}
+.comparison,.lifetimes,.geo{padding:20px;background:#fff;border:1px solid var(--line);margin:18px auto}
+.comparison>div{display:grid;grid-template-columns:1fr 1.3fr 1fr 1fr;gap:14px;align-items:center;padding:10px 0;border-bottom:1px solid #e4eae6}
+.fraction{background:#e1e8e3;height:10px}
+.fraction i{display:block;background:var(--green);height:100%}
+.intelligence figcaption{font-weight:650}
+.bands,.listing{max-height:380px;overflow:auto;scrollbar-gutter:stable}
+.bands{margin-top:18px}
+.band{display:grid;grid-template-columns:32% 1fr;gap:16px;padding:12px;border-bottom:1px solid #d8ded9;align-items:center}
+.band>div{min-width:0}
+.band span{font:600 13px/1.4 Consolas,monospace}
+.band.scale{position:sticky;top:0;z-index:2;background:#e8f1ec;color:#124f41}
+.scale div{display:flex;justify-content:space-between}
+.line{position:relative;background:#d6ded8;height:2px;margin:10px 0}
+.line i{display:block;position:absolute;top:-4px;height:10px;background:repeating-linear-gradient(125deg,#fbd28c 0 4px,#ebb34f 4px 6px)}
+.line i:before,.line i:after{position:absolute;content:'';width:12px;height:12px;border:2px solid #80500a;border-radius:100%;top:-1px}
+.line i:before{left:-6px;background:white}
+.line i:after{right:-6px;background:#80500a}
+.geo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px}
+.fieldplot{margin:12px auto;max-width:355px;aspect-ratio:1;position:relative;background-color:#edf4ef;background-image:linear-gradient(#cbdad3 1px,transparent 1px),linear-gradient(90deg,#cbdad3 1px,transparent 1px);background-size:10% 10%}
+.fieldplot span{position:absolute;aspect-ratio:1;transform:translate(-50%,-50%);display:grid;place-items:center;background:#006b54;color:white;font-weight:700;border-radius:50%;border:2px solid white;font-size:13px}
+.intelligence .listing>div{border-bottom:1px solid var(--line);padding:12px 0}
+.geo .listing{padding:6px}
+.geo .listing button{display:block;width:100%;margin:5px 0;text-align:left;padding:12px;color:#17201e;background:white;border:1px solid #cbd2cb;font-weight:400}
+.geo .listing button span{display:block;margin-top:6px;font-size:14px}
+.geo .listing button[aria-pressed=true]{background:#fff4da;border-color:#ce8118}
+.fieldplot span.highlight{color:#17201e;background:#ffcb69;border-color:#985900;z-index:1}
+.intelligence .case{margin:12px 0;background:white;padding:16px;border-left:4px solid #c97007}
+.intelligence .case code{display:block}
+.case p{margin-top:4px}
+@media(max-width:760px){
+  .numbers{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .numbers>div,.comparison,.lifetimes,.geo{padding:12px}
+  .numbers dd{font-size:26px}
+  .comparison>div{grid-template-columns:1fr 1fr;gap:6px}
+  .geo{grid-template-columns:1fr;gap:8px}
+  .band{grid-template-columns:1fr;padding:12px 8px;gap:5px}
+  .band.scale>span{display:none}
+  .switcher button{width:100%;margin-top:7px}
+  .intelligence .source{font-size:14px}
+  .intelligence .rules label{margin-top:8px}
+  .fieldplot{width:94%}
+}

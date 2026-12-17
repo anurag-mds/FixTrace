@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
+import Analytics from './Analytics'
 import {api,ApiError,type User,type Complaint} from './api'
 
 type Notification={id:number,ref:string,status:string,note:string,at:string}
@@ -122,7 +123,13 @@ function Reports({rows}:{rows:Complaint[]}){
 
 function Admin({data,refresh}:{data:Snapshot,refresh:()=>void}){
   const [message,setMessage]=useState('')
+  const [analytics,show]=useState(false)
+  if(analytics)return <>
+    <button className="outlineBtn mb-5" onClick={()=>show(false)}>← Back to operations</button>
+    <Analytics version={data.version}/>
+  </>
   return <>
+    <button className="mb-5" onClick={()=>show(true)}>Infrastructure analytics →</button>
     <section className="metrics">{Object.entries(data.metrics).map(([name,value])=>
       <div key={name}><b>{value}</b>{name==='awaiting'?'Awaiting verification':name}</div>)}</section>
     <div className="layout">

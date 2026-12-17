@@ -58,6 +58,15 @@ After completion, leave unchecked, dispute with a reason to reopen the same reco
 
 Open http://127.0.0.1:8000/#example to compare synthetic recurrence, dispute and insufficient evidence without database writes. The same linear scan over events selects the latest completion R, last intact check L and first subsequent damage D. Assuming accurate observations of the same defect and no intervening repair, elapsed lifetime T satisfies L − R < T ≤ D − R. Width is D − L. These are server recording times, so delayed observations limit interpretation. No cause is inferred. Missing observations give unknown lifetime.
 
+## Administrator analytics
+
+Sign in as administrator and select **Infrastructure analytics**. Operational records come from one SQLite read transaction. Changing the grouping radius or inspection thresholds changes this view only. Synthetic demonstration generates 84 fictional cases in memory with seed 90317 and a fixed observation date. It uses the same analysis code, with no database inserts or links into the live queue.
+
+- The complaint denominator includes linked cases. Unresolved means the current status is anything except Verified. Administrative completion counts complaints that reached officer completion at least once, including later disputes. Category bars instead show the share currently verified. The two medians use valid, nonnegative submission-to-first-milestone times separately. Missing durations are excluded and counted.
+- Every officer completion starts a repair attempt. Resident verification, its complement (verification gap), disputes and observation coverage all use **all attempts** as denominator. Coverage requires a usable intact observation, including confirmation. Follow-up requires a second condition observation. A dispute gives no evidence that the repair was ever intact. The interval plot uses original bounds, with rounding for display. No survival probabilities are inferred.
+- A recurrence requires a distinct parent-child link and verified parent deterioration. Repeated observations alone do not multiply it. Return counts follow explicit ancestors only. Default review rules flag every linked return, active disputes, chains of at least two returns, unresolved reports at least 14 days old, and pending verification at least three days after completion. Days are elapsed 24-hour periods. These adjustable review thresholds are design choices.
+- Spatial grouping sorts by reference. The first unused report starts a group and later points join the first qualifying anchor within 250 metres by default. Haversine uses a 6,371 km spherical radius. The grouping depends on anchor order, avoids transitive chaining, and costs up to O(n²) distance checks. The schematic uses relative local coordinates only. Missing coordinates and differences in reporting activity limit interpretation.
+
 ## Verification
 With the build ready and port 8127 free, install test tools if missing and run:
 
@@ -69,6 +78,7 @@ With the build ready and port 8127 free, install test tools if missing and run:
 & $python tests/polish.py
 & $python tests/users.py
 & $python tests/migration.py
+& $python tests/analytics_check.py
 # Optional HTTPS loopback check on port 8128 with the installed cryptography package.
 & $python tests/transport.py
 ```
