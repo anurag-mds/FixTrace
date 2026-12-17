@@ -1,0 +1,121 @@
+import {useEffect,useState,useRef} from 'react'
+import {createRoot} from 'react-dom/client'
+import {MapPinCheck,ArrowRight,Copy,RefreshCw,HardHat,Search,Check,Construction,Trash2,Lightbulb,Droplets,Waves,Ellipsis} from 'lucide-react'
+import {api,categories,stages,nextAction,type RecordDetail} from './api'
+import Officer from './Officer'
+import './style.css'
+
+function Lookup(){
+  return <form onSubmit={e=>{
+    e.preventDefault()
+    const ref=String(new FormData(e.currentTarget).get('ref')).trim().toUpperCase()
+    location.hash='track/'+encodeURIComponent(ref)
+  }}>
+    <h2>Track a report</h2>
+    <label>Complaint reference<input name="ref" required pattern="[Ff][Tt]-[a-fA-F0-9]{20}" title="FT- followed by 20 letters A–F or digits" placeholder="FT-…" /></label>
+    <button className="outlineBtn w-full"><Search/>Track report</button>
+  </form>
+}
+
+function Report(){
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const id=useRef(crypto.randomUUID())
+  return <div className="layout">
+    <section><small>Resident services</small><h1>Report an issue</h1>
+    <form onChange={()=>{id.current=crypto.randomUUID();setError('')}} onSubmit={async e=>{
+      e.preventDefault()
+      if(busy)return
+      const data=Object.fromEntries(new FormData(e.currentTarget))
+      setBusy(true)
+      try{
+        const record=await api<RecordDetail>('reports','',{...data,request_id:id.current})
+        location.hash='track/'+record.ref+'?new'
+      }catch(err){setError((err as Error).message);setBusy(false)}
+    }}>
+      <fieldset disabled={busy}><legend>Issue category</legend>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{categories.map((name,i)=>{
+        const Icon=[Construction,Trash2,Lightbulb,Droplets,Waves,Ellipsis][i]
+        return <label className="choice" key={name}><input type="radio" name="category" value={name} required defaultChecked={!i}/><Icon/>{name}</label>
+      })}</div>
+      <div className="grid sm:grid-cols-2 gap-x-4">
+        <label>Street or locality<input name="street" placeholder="e.g. Station Road" required minLength={2} maxLength={120}/></label>
+        <label>Nearby landmark<input name="landmark" placeholder="e.g. Main college gate" required minLength={2} maxLength={120}/></label>
+      </div>
+      <label>Description<textarea name="description" required minLength={5} maxLength={800} placeholder="What’s wrong? Include details that help locate the issue."/></label>
+      {error&&<p role="alert">{error}</p>}
+      <button>{busy?'Submitting…':'Submit report'}<ArrowRight/></button>
+      </fieldset>
+    </form></section>
+    <aside><div className="drawing"><strong>Report it.<br/>Track it. Verify it.</strong><Street/></div><Lookup/></aside>
+  </div>
+}
+
+function Street(){
+  return <svg viewBox="0 0 360 129" aria-hidden="true" fill="none" stroke="#9ad2ba" strokeWidth="1.4" strokeLinejoin="round">
+    <path d="M0 83H360M0 91H360M0 112H360" strokeDasharray="14 9"/>
+    <path d="M0 83V41H43V83M43 83V24H90V83M53 24V17H79V24M90 83V55H128V83M210 83V29H262V83M218 29V20H254V29M262 83V54L294 32L326 54V83M326 83V43H360"/>
+    {[8,22,52,65,78,219,235,250,335,348].map(x=><path key={x} d={'M'+x+' 48v8m0 6v8'}/>)}
+    <path d="M277 83V60H310V83M136 83V34Q136 24 151 24M195 83V59m0 9c-24 0 0-48 0-48s24 48 0 48M110 83V70M105 70h10M168 83v-9"/>
+    <path fill="#ffbd59" stroke="none" d="M168 74Q143 46 143 33a25 25 0 1 1 50 0Q193 46 168 74"/>
+    <path d="m157 33 8 8 15-17" stroke="#004b3c" strokeWidth="4"/>
+  </svg>
+}
+
+function Track({refId,fresh}:{refId:string,fresh:boolean}){
+  const [data,setData]=useState<RecordDetail>()
+  const [error,setError]=useState('')
+  const [copy,setCopy]=useState('Copy tracking link')
+  const [loading,setLoading]=useState(false)
+  const pending=useRef(false)
+  async function refresh(){
+    if(pending.current)return
+    pending.current=true
+    setLoading(true)
+    try{setData(await api<RecordDetail>('reports/'+refId));setError('')}
+    catch(err){setError((err as Error).message)}
+    finally{pending.current=false;setLoading(false)}
+  }
+  useEffect(()=>{refresh();const timer=setInterval(refresh,3000);return ()=>clearInterval(timer)},[])
+  const link=location.href.split('?')[0]
+  return <div className="layout"><section>
+    <small>{fresh?'Report submitted':'Complaint record'}</small>
+    <h1>{data?.category||'Track a report'}</h1>
+    <code>{refId}</code>
+    <div className="flex gap-3 flex-wrap">
+      <button className="outlineBtn" onClick={async()=>{
+        try{await navigator.clipboard.writeText(link);setCopy('Link copied')}
+        catch{window.prompt('Copy tracking link',link)}
+      }}><Copy/>{copy}</button>
+      <button className="outlineBtn" disabled={loading} onClick={refresh}><RefreshCw/>Refresh</button>
+    </div>
+    {error&&<p role="alert">{error} {data?'Showing last known status.':''}</p>}
+    {!data&&!error&&<p>Loading record…</p>}
+    {data&&<>
+      <article><b>{data.street} · {data.landmark}</b><p>{data.description}</p></article>
+      <h2>Maintenance record</h2>
+      <ol>{data.events.map((event,i)=><li key={event.status}><Check/><b>{event.status}</b>
+        <time>{new Date(event.at).toLocaleString('en-IN')}</time>
+        <p>{i===data.events.length-1&&i>0&&<strong>Latest officer update · </strong>}{event.note}</p></li>)}</ol>
+    </>}
+  </section><aside>{data&&<div className="summary" aria-live="polite">
+    <small>Current status</small><h2>{data.status}</h2>
+    <b>Next action</b><p>{nextAction[stages.indexOf(data.status)]}</p>
+    <p className="text-sm">Auto-refresh every 3 seconds</p>
+  </div>}<Lookup/></aside></div>
+}
+
+function App(){
+  const [route,setRoute]=useState(location.hash)
+  useEffect(()=>{window.onhashchange=()=>{setRoute(location.hash);window.scrollTo(0,0)}},[])
+  const refId=route.split('?')[0].split('/')[1]
+  return <><header><nav><a className="brand" href="#report"><MapPinCheck/>FixTrace</a>
+    <a aria-current={!route||route==='#report'} href="#report">Report</a>
+    <a aria-current={route.startsWith('#track')} href="#track">Track</a>
+    <a aria-current={route==='#officer'} href="#officer"><HardHat/>Officer demo</a>
+  </nav></header>
+  <main key={route}>{route==='#officer'?<Officer/>:route==='#track'?<section className="max-w-lg mx-auto"><Lookup/></section>:route.startsWith('#track/')&&refId?<Track refId={refId} fresh={route.endsWith('?new')}/>:<Report/>}</main>
+  <footer>FixTrace · Local demonstration only. No reports are sent to government agencies.</footer></>
+}
+createRoot(document.getElementById('root')!).render(<App/>)
+
