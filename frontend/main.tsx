@@ -11,6 +11,8 @@ import {Account,useWorkspace} from './Workspace'
 import {Photo,Position,type Coordinates} from './Attachments'
 import './workspace.css'
 import './analytics.css'
+import Copilot from './Copilot'
+import './copilot.css'
 
 function Lookup(){
   return <form onSubmit={e=>{
@@ -69,6 +71,7 @@ function Report({owner,refresh}:{owner:string,refresh:()=>void}){
         <label>Street or locality<input name="street" value={draft.street} onChange={e=>edit({street:e.target.value})} placeholder="e.g. Station Road" required minLength={2} maxLength={120}/></label>
         <label>Nearby landmark<input name="landmark" value={draft.landmark} onChange={e=>edit({landmark:e.target.value})} placeholder="e.g. Main college gate" required minLength={2} maxLength={120}/></label>
       </div>
+      <p className="privacy-reminder">Keep personal details out of public text.</p>
       <label>Description<textarea name="description" value={draft.description} onChange={e=>edit({description:e.target.value})} required minLength={5} maxLength={800} placeholder="What’s wrong? Include details that help locate the issue."/></label>
       <details className="extras"><summary>Optional location and photo</summary>
         <Position value={draft.position} change={position=>edit({position})}/>
@@ -174,8 +177,9 @@ function App(){
   useEffect(()=>{window.onhashchange=()=>{setRoute(location.hash);window.scrollTo(0,0)}},[])
   const refId=route.split('?')[0].split('/')[1]
   return <><header><nav><a className="brand" href="#report"><MapPinCheck/>FixTrace</a>
-    {(!user||user.role==='resident')&&<a aria-current={!route||route==='#report'} href="#report">Report</a>}
+    <a aria-current={!route||route==='#report'} href="#report">Report</a>
     <a aria-current={route.startsWith('#track')} href="#track">Track</a>
+    <a aria-current={route==='#copilot'} href="#copilot">Copilot</a>
     {(!user||user.role==='officer')&&<a aria-current={route==='#officer'} href="#officer"><HardHat/>Officer</a>}
     <a aria-current={route==='#account'} href="#account">{user?.role==='resident'?'My reports':'Account'}</a>
   </nav></header>
@@ -184,7 +188,7 @@ function App(){
     <span>Last sync {last||'pending'}</span></div>}
   <main key={route}>
     {!ready?<p role="status">{offline?'Reconnecting to the local server...':'Checking session...'}</p>:
-    route==='#account'?<Account state={state}/>:route==='#example'?<Example/>:
+    route==='#copilot'?<Copilot state={state}/>:route==='#account'?<Account state={state}/>:route==='#example'?<Example/>:
     route==='#officer'?<Officer state={state}/>:route==='#track'?<section className="max-w-lg mx-auto"><Lookup/></section>:
     route.startsWith('#track/')&&refId?<Track refId={refId} fresh={route.endsWith('?new')}/>:
     user&&user.role!=='resident'?<Account state={state}/>:<Report owner={user?.name||'-'} refresh={state.refresh}/>}

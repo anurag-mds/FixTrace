@@ -9,11 +9,11 @@ export class ApiError extends Error{
   constructor(message:string,public status:number){super(message)}
 }
 
-export async function api<T>(path:string,key='',data?:object,headers:Record<string,string>={}):Promise<T>{
+export async function api<T>(path:string,key='',data?:object,headers:Record<string,string>={},timeout=8000):Promise<T>{
   let response
   try {
     response = await fetch('/api/'+path,{
-      method:data?'POST':'GET',cache:'no-store',signal:AbortSignal.timeout(8000),
+      method:data?'POST':'GET',cache:'no-store',signal:AbortSignal.timeout(timeout),
       headers:{'Content-Type':'application/json',...headers,...(key?{Authorization:'Bearer '+key}:{})},
       body:JSON.stringify(data)
     })

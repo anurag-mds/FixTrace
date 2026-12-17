@@ -8,7 +8,8 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, UUID4
+from pydantic import BaseModel, ConfigDict, Field, UUID4, StrictBool
+from . import copilot, inference
 from .lifetime import example, lifetime
 
 from .storage import ROOT, database, digest, now, audit
@@ -134,24 +135,30 @@ def insert_report(db, report, at, owner=None, actor=None):
     return ref
 
 
+def save_report(db, report, request):
+    token = digest(report.request_id)
+    user = identity(db,request)
+    if user and user["role"] != "resident":
+        raise HTTPException(403,"This account does not have permission.")
+    owner = user["name"] if user and user["role"]=="resident" else None
+    expected = request.headers.get("x-reporter")
+    if expected and expected != (owner or "-"):
+        raise HTTPException(401,"Sign back into your account before retrying.")
+    previous = db.execute("SELECT ref FROM complaints WHERE request_id=?", (token,)).fetchone()
+    if previous:
+        record = detail(db, previous["ref"])
+        if (db.execute("SELECT owner FROM work WHERE ref=?", (record["ref"],)).fetchone()[0]!=owner or
+            any(record[k] != v for k, v in report.model_dump(include={"category","street","landmark","description"}).items())):
+            raise HTTPException(409, "Submission already used.")
+        return record
+    return detail(db, insert_report(db, report, now(), owner))
+
+
 @app.post("/api/reports")
 def create(report: Report, request: Request):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
-        token = digest(report.request_id)
-        user = identity(db,request)
-        owner = user["name"] if user and user["role"]=="resident" else None
-        expected = request.headers.get("x-reporter")
-        if expected and expected != (owner or "-"):
-            raise HTTPException(401,"Sign back into your account before retrying.")
-        previous = db.execute("SELECT ref FROM complaints WHERE request_id=?", (token,)).fetchone()
-        if previous:
-            record = detail(db, previous["ref"])
-            if (db.execute("SELECT owner FROM work WHERE ref=?", (record["ref"],)).fetchone()[0]!=owner or
-                any(record[k] != v for k, v in report.model_dump(include={"category","street","landmark","description"}).items())):
-                raise HTTPException(409, "Submission already used.")
-            return record
-        return detail(db, insert_report(db, report, now(), owner))
+        return save_report(db, report, request)
 
 
 @app.get("/api/reports/{ref}")
@@ -317,6 +324,41 @@ def observe(ref: str, item: Observation, request: Request, authorization: str = 
             return {"record": result, "created": child}
         except ValueError:
             raise HTTPException(409, "Invalid time order. Check server clock.")
+
+
+@app.get("/api/copilot/status")
+async def copilot_status():
+    return {"available":await inference.available(),"busy":inference.gate.locked(),
+            "model":inference.MODEL,"timeout":inference.TIMEOUT}
+
+
+@app.post("/api/copilot/ask")
+async def copilot_ask(question:copilot.Question,request:Request,authorization:str=Header("")):
+    return await copilot.respond(question,request,authorization,detail,require_reporter)
+
+
+class Confirmation(Input):
+    confirmed: StrictBool
+    report: Report
+
+
+@app.post("/api/copilot/confirm")
+def copilot_confirm(item:Confirmation,request:Request):
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        user=identity(db,request,"resident")
+        if not item.confirmed:
+            raise HTTPException(422,"Confirm the reviewed complaint first.")
+        current=int(time.time())
+        row=db.execute("""SELECT token,request_id FROM confirmations
+            WHERE owner=? AND expires>? ORDER BY expires DESC, rowid DESC LIMIT 1""",
+            (user["name"],current)).fetchone()
+        marker=digest(item.report.request_id)
+        if not row or row["request_id"] not in (None,marker):
+            raise HTTPException(403,"This confirmation is invalid or expired.")
+        saved=save_report(db,item.report,request)
+        db.execute("UPDATE confirmations SET request_id=? WHERE token=?",(marker,row["token"]))
+        return saved
 
 
 app.mount("/", StaticFiles(directory=ROOT / "frontend/dist", html=True))

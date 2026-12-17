@@ -112,7 +112,7 @@ function Geography({data:d}:{data:Result}){
       <div>
         <p>Select a group to highlight its anchor. Close markers can overlap.</p>
         <div className="listing">{d.groups.map((g,i)=><button key={i} aria-pressed={selected===i}
-          onFocus={()=>highlight(i)} onClick={()=>highlight(i)} onMouseEnter={()=>highlight(i)}>
+          onFocus={()=>highlight(i)} onClick={()=>highlight(i)} onMouseMove={()=>highlight(i)}>
           <strong>Group {i+1} · {g.count} {g.count===1?'report':'reports'}</strong>
           <span>{Object.entries(g.categories).map(([k,n])=>k+' '+n).join(' · ')}</span>
         </button>)}</div>

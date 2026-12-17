@@ -36,7 +36,7 @@ export type Coordinates={latitude:number,longitude:number}
 export function Position({value,change}:{value?:Coordinates,change:(position?:Coordinates)=>void}){
   const [message,setMessage]=useState('')
   return <>
-    <p className="text-sm">Optional coordinates and photos are visible to officers. Keep personal details out of public text.</p>
+    <p className="text-sm">Optional coordinates and photos are visible to officers.</p>
     {value?<button type="button" className="outlineBtn" onClick={()=>change()}>Remove coordinates</button>:
     <button type="button" className="outlineBtn" onClick={()=>{
       if(!navigator.geolocation||!window.isSecureContext){

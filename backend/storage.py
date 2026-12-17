@@ -72,6 +72,10 @@ with database() as db:
           id INTEGER PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL,
           target TEXT NOT NULL, at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS confirmations(
+          token TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(name),
+          expires INTEGER NOT NULL, request_id TEXT
+        );
         CREATE INDEX IF NOT EXISTS changes ON audit(target,id);
         INSERT OR IGNORE INTO work(ref) SELECT ref FROM complaints;
     """)

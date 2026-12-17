@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import secrets
+import socket
 import subprocess
 import sys
 import time
@@ -15,14 +16,16 @@ art = Path("tests/artifacts")
 art.mkdir(exist_ok=True)
 key = secrets.token_urlsafe()
 env = dict(os.environ, FIXTRACE_DB=str(art / f"{uuid4()}.sqlite"), FIXTRACE_KEY=key)
-url = "http://127.0.0.1:8127"
+with socket.socket() as listener:
+    listener.bind(("127.0.0.1", 0))
+    url = f"http://127.0.0.1:{listener.getsockname()[1]}"
 headers = {"Authorization": "Bearer " + key}
 
 
 @contextmanager
 def server():
     proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.main:app",
-                             "--port", "8127", "--log-level", "warning"], env=env)
+                             "--port", url.rsplit(":", 1)[1], "--log-level", "warning"], env=env)
     try:
         with httpx.Client(base_url=url, trust_env=False) as client:
             for _ in range(120):
