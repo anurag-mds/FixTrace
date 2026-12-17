@@ -4,11 +4,13 @@ Report it. Track it. Verify it.
 Local civic reporting demo. Repair Completed records the officer's statement. Resident verification is separate.
 
 ## Verification and repair history
-Submit a fresh complaint. Keep using the same browser profile and origin for resident actions. The random UUID generated for submission doubles as a private capability. The browser keeps it in local storage and the server compares it with the stored request ID. Public links omit this secret. Older reports created before this feature, lost browser storage and other browser profiles have read-only tracking. Use a separate profile for the officer demo.
+Submit a fresh complaint. The browser keeps a private UUID in local storage. The server checks its SHA-256 hash, including for browsers that submitted reports under P1. Public links omit this secret. Use a separate browser profile for the officer demo.
+
+To transfer access, open the report in an authorised browser and choose **Add another browser**. Generate a private one-time code. Open the public link in a second browser on the same machine, expand **Restore reporter access** and enter the code. Keep this code private. It expires after 15 minutes, is replaced by a new code and is consumed on use. Each active code allows five attempts per minute. Each browser has its own credential. Only hashes of recovery codes and reporter credentials are stored in SQLite. Losing every browser credential without a current code leaves tracking read-only. Reports submitted before P1 had no saved browser credential.
 
 After completion, leave unchecked, dispute with a reason to reopen the same record, or confirm. A reopened report goes back through acknowledgement, work and completion. After confirmation, record an intact observation, file an independent nearby issue or explicitly confirm that the same defect returned. A return creates a new linked complaint and flags both for engineering review. Each observation checks the current event count inside a write transaction to reject stale updates.
 
-Open http://127.0.0.1:8000/#example for synthetic data computed without database writes. The same linear scan over events selects the latest completion R, last intact check L and first subsequent damage D. Assuming accurate observations of the same defect and no intervening repair, elapsed lifetime T satisfies L − R < T ≤ D − R. Width is D − L. These are server recording times, so delayed observations limit interpretation. No cause is inferred. Missing observations give unknown lifetime.
+Open http://127.0.0.1:8000/#example to compare synthetic recurrence, dispute and insufficient evidence without database writes. The same linear scan over events selects the latest completion R, last intact check L and first subsequent damage D. Assuming accurate observations of the same defect and no intervening repair, elapsed lifetime T satisfies L − R < T ≤ D − R. Width is D − L. These are server recording times, so delayed observations limit interpretation. No cause is inferred. Missing observations give unknown lifetime.
 
 ## Setup in PowerShell from the repository root
 Use Python 3.14 and Node 24. Install dependencies once, then rebuild after frontend changes.
@@ -39,6 +41,7 @@ python -m pip install playwright httpx
 python -m playwright install chromium
 python tests/check.py
 python tests/verify.py
+python tests/polish.py
 ```
 
 Tests use synthetic reports, isolated databases and screenshots in tests/artifacts. They stop and restart the test server without touching the demo database.

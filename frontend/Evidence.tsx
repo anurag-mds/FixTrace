@@ -1,46 +1,7 @@
-import {useEffect,useState} from 'react'
-import {api,categories,type RecordDetail,type History} from './api'
+import {useState} from 'react'
+import {api,categories,type RecordDetail} from './api'
 
-function date(value:string|null){
-  return value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'Unknown'
-}
-
-export function Evidence({history}:{history:History}){
-  const {repair,intact,damage,bounds}=history.lifetime
-  const days=bounds?.every(n=>n%86400===0)
-  const values=bounds?.map(n=>days?n/86400:n)
-  const unit=days?'days':'seconds'
-  return <article className="evidence">
-    <small>Repair lifetime</small>
-    {values&&<>
-      <h2>{values[0]} &lt; T ≤ {values[1]} {unit}</h2>
-      <p>Interval width · {values[2]} {unit}</p>
-      <div className="rail" aria-hidden="true">
-        <div style={{left:(100*values[0]/values[1])+'%'}}/>
-      </div>
-    </>}
-    <dl>{[['Repair completed',repair],['Last observed intact',intact],['First observed damaged',damage]].map(([label,value])=>
-      <div key={label}><dt>{label}</dt><dd>{date(value)}</dd></div>)}</dl>
-    {values?<><p>T is elapsed time from reported completion to deterioration. Amber shows the possible failure window.</p>
-      <p className="flag">Exact failure time unknown. Engineering inspection recommended.</p></>:
-      <p>Lifetime unknown. {intact?'No damage observation recorded.':'No confirmed intact observation.'} Current condition cannot be inferred from silence.</p>}
-  </article>
-}
-
-export function Example(){
-  const [history,setHistory]=useState<History>()
-  const [error,setError]=useState('')
-  useEffect(()=>{api<History>('example').then(setHistory).catch(e=>setError(e.message))},[])
-  return <section className="mx-auto max-w-2xl">
-    <small>Synthetic historical example · December 2026</small>
-    <h1>How long did the repair last?</h1>
-    <p>Illustrative observations only. This example is separate from the live queue.</p>
-    {history?<><Evidence history={history}/>
-      <ol>{history.events.map(event=><li key={event.status}><b>{event.status}</b><time>{date(event.at)}</time>{event.note}</li>)}</ol>
-    </>:<p>{error||'Loading example…'}</p>}
-    <a className="jump" href="#report">Back to reporting</a>
-  </section>
-}
+export {Evidence,Example,Events} from './Timeline'
 
 export function Resident({data,update}:{data:RecordDetail,update:(value:RecordDetail)=>void}){
   const token=localStorage.getItem(data.ref)
@@ -74,11 +35,11 @@ export function Resident({data,update}:{data:RecordDetail,update:(value:RecordDe
       {data.previous&&<a className="jump" href={'#track/'+data.previous}>Previous complaint · {data.previous}</a>}
       {data.linked&&<a className="jump" href={'#track/'+data.linked}>Linked complaint · {data.linked}</a>}
     </div>}
-    {message&&<p role="status">{message}</p>}
+    {message&&<p className="notice" role="status">{message}</p>}
     {error&&<p role="alert">{error}</p>}
     {(pending||verified)&&!data.linked&&<fieldset disabled={busy} className="observations">
       <h2>{pending?'Verify the repair':'Record a condition check'}</h2>
-      {!token?<p>Read only. Use the browser that submitted this complaint to record a check.</p>:
+      {!token?<p>Read only. Restore reporter access to record a check.</p>:
       !mode?<div className="flex flex-wrap gap-2">
         {pending?<><button onClick={()=>submit('confirm')}>Repair confirmed</button>
           <button className="outlineBtn" onClick={()=>setMode('dispute')}>Problem still exists</button>

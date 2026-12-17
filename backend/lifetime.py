@@ -31,11 +31,16 @@ def lifetime(events):
     return result
 
 
-def example():
+def example(preset="A"):
     events = [dict(status=kind, at=f"2026-12-{day:02}T10:00:00+05:30", note=note)
               for day, kind, note in [
                   (1, "Repair Completed", "Officer recorded completion."),
                   (2, "Verified", "Resident confirmed the patch."),
                   (8, "Still intact", "Patch checked again."),
                   (15, "Damage observed", "Resident identified the same defect.")]]
+    if preset == "B":
+        events = [events[0], dict(status="Reopened", at=events[1]["at"],
+                                  note="Resident reported the hole was still present.")]
+    elif preset == "C":
+        events = events[:2]
     return dict(events=events, lifetime=lifetime(events))

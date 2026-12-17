@@ -5,7 +5,8 @@ from pathlib import Path
 import secrets
 import sqlite3
 from typing import Literal
-from uuid import UUID
+from hashlib import sha256
+import time
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.staticfiles import StaticFiles
@@ -26,6 +27,10 @@ if not KEY:
 
 STAGES = ["Reported", "Acknowledged", "In Progress", "Repair Completed"]
 app = FastAPI()
+
+
+def digest(value):
+    return sha256(str(value).encode()).hexdigest()
 
 
 @contextmanager
@@ -56,7 +61,20 @@ with database() as db:
           parent TEXT PRIMARY KEY REFERENCES complaints(ref),
           child TEXT UNIQUE NOT NULL REFERENCES complaints(ref)
         );
+        CREATE TABLE IF NOT EXISTS recovery(
+          ref TEXT PRIMARY KEY REFERENCES complaints(ref),
+          hash TEXT NOT NULL, expires INTEGER NOT NULL,
+          attempts INTEGER DEFAULT 0, window_start INTEGER DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS grants(
+          ref TEXT REFERENCES complaints(ref), hash TEXT NOT NULL,
+          PRIMARY KEY(ref,hash)
+        );
     """)
+    # Existing P1 browsers retain their original UUID capability.
+    db.execute("BEGIN IMMEDIATE")
+    for row in db.execute("SELECT ref,request_id FROM complaints WHERE length(request_id)=36").fetchall():
+        db.execute("UPDATE complaints SET request_id=? WHERE ref=?", (digest(row[1]), row[0]))
 
 
 class Input(BaseModel):
@@ -113,7 +131,7 @@ def detail(db, ref):
 def insert_report(db, report, at):
     ref = "FT-" + secrets.token_hex(10).upper()
     db.execute("INSERT INTO complaints VALUES(?,?,?,?,?,?,?,?)",
-               (ref, str(report.request_id), report.category, report.street, report.landmark,
+               (ref, digest(report.request_id), report.category, report.street, report.landmark,
                 report.description, STAGES[0], at))
     db.execute("INSERT INTO events(ref,status,note,at) VALUES(?,?,?,?)",
                (ref, STAGES[0], "Resident report received.", at))
@@ -124,7 +142,7 @@ def insert_report(db, report, at):
 def create(report: Report):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
-        token = str(report.request_id)
+        token = digest(report.request_id)
         previous = db.execute("SELECT ref FROM complaints WHERE request_id=?", (token,)).fetchone()
         if previous:
             record = detail(db, previous["ref"])
@@ -146,6 +164,7 @@ def queue():
     with database() as db:
         return [dict(r) for r in db.execute(
             """SELECT ref,category,street,landmark,description,status,created,
+               EXISTS(SELECT 1 FROM recurrences WHERE child=ref) AS recurring,
                EXISTS(SELECT 1 FROM recurrences WHERE parent=ref OR child=ref) AS review
                FROM complaints ORDER BY created DESC""")]
 
@@ -166,17 +185,66 @@ def advance(ref: str, update: Update):
 
 
 @app.get("/api/example")
-def demo():
-    return example()
+def demo(preset: Literal["A", "B", "C"] = "A"):
+    return example(preset)
+
+
+def require_reporter(db, ref, authorization):
+    token = digest(authorization.removeprefix("Bearer "))
+    owner = db.execute("SELECT request_id FROM complaints WHERE ref=?", (ref,)).fetchone()
+    if not authorization.startswith("Bearer ") or not owner or not (
+        secrets.compare_digest(token, owner[0]) or
+        db.execute("SELECT 1 FROM grants WHERE ref=? AND hash=?", (ref, token)).fetchone()
+    ):
+        raise HTTPException(403, "Reporter access required.")
+
+
+@app.post("/api/reports/{ref}/recovery")
+def issue_code(ref: str, authorization: str = Header("")):
+    from fastapi.responses import JSONResponse
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        require_reporter(db, ref, authorization)
+        code = secrets.token_hex(16)
+        db.execute("INSERT OR REPLACE INTO recovery(ref,hash,expires) VALUES(?,?,?)",
+                   (ref, digest(code), int(time.time()) + 900))
+    return JSONResponse({"code": code}, headers={"Cache-Control": "no-store"})
+
+
+class Device(Input):
+    credential: UUID4
+
+
+@app.post("/api/reports/{ref}/recover")
+def redeem(ref: str, device: Device, authorization: str = Header("")):
+    # Code travels only in the Authorization header. Failed attempts must commit.
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM recovery WHERE ref=?", (ref,)).fetchone()
+        current = int(time.time())
+        if row and current < row["expires"]:
+            start = row["window_start"]
+            attempts = row["attempts"]
+            if current >= start + 60:
+                attempts, start = 0, current
+            if attempts >= 5:
+                raise HTTPException(429, "Too many attempts. Wait one minute.")
+            if authorization.startswith("Bearer ") and secrets.compare_digest(
+                digest(authorization[7:]), row["hash"]
+            ):
+                db.execute("INSERT OR IGNORE INTO grants VALUES(?,?)", (ref, digest(device.credential)))
+                db.execute("DELETE FROM recovery WHERE ref=?", (ref,))
+                return {"ok": True}
+            db.execute("UPDATE recovery SET attempts=?,window_start=? WHERE ref=?",
+                       (attempts + 1, start, ref))
+    raise HTTPException(403, "Invalid, used or expired code.")
 
 
 @app.post("/api/reports/{ref}/observe")
 def observe(ref: str, item: Observation, authorization: str = Header("")):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
-        owner = db.execute("SELECT request_id FROM complaints WHERE ref=?", (ref,)).fetchone()
-        if not owner or not secrets.compare_digest(authorization.encode(), ("Bearer "+owner[0]).encode()):
-            raise HTTPException(403, "Only the original reporting browser can record observations.")
+        require_reporter(db, ref, authorization)
         record = detail(db, ref)
         action = item.action
         allowed = {"Repair Completed": {"confirm", "unchecked", "dispute"},

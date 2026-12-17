@@ -2,9 +2,11 @@ import {useEffect,useState,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import {MapPinCheck,ArrowRight,Copy,RefreshCw,HardHat,Search,Check,Construction,Trash2,Lightbulb,Droplets,Waves,Ellipsis} from 'lucide-react'
 import {api,categories,stages,nextAction,type RecordDetail} from './api'
+import Recovery from './Recovery'
 import Officer from './Officer'
-import {Evidence,Example,Resident} from './Evidence'
+import {Evidence,Example,Events,Resident} from './Evidence'
 import './style.css'
+import './step06.css'
 
 function Lookup(){
   return <form onSubmit={e=>{
@@ -49,7 +51,7 @@ function Report(){
       <button>{busy?'Submitting…':'Submit report'}<ArrowRight/></button>
       </fieldset>
     </form></section>
-    <aside><div className="drawing"><strong>Report it.<br/>Track it. Verify it.</strong><Street/></div><Lookup/><a className="jump mx-6 mb-6" href="#example">Explore synthetic repair example →</a></aside>
+    <aside><div className="drawing"><strong>Report it.<br/>Track it. Verify it.</strong><Street/></div><a className="featured" href="#example"><span>Explore repair timelines<br/><em>Three synthetic scenarios</em></span><ArrowRight/></a><Lookup/></aside>
   </div>
 }
 
@@ -81,7 +83,18 @@ function Track({refId,fresh}:{refId:string,fresh:boolean}){
   }
   useEffect(()=>{refresh();const timer=setInterval(refresh,3000);return ()=>clearInterval(timer)},[])
   const link=location.href.split('?')[0]
-  return <div className="layout"><section>
+  useEffect(()=>{
+    if(copy==='Copy tracking link')return
+    const timer=setTimeout(()=>setCopy('Copy tracking link'),2500)
+    return ()=>clearTimeout(timer)
+  },[copy])
+  return <div className="layout tracking">
+    {data&&<div className="summary" role="status" aria-atomic="true">
+    <small>Current status</small><h2>{data.status}</h2>
+    <b>Next action</b><p>{data.linked?'Follow the new report for repair updates.':data.status==='Verified'?'Record a condition check when you inspect the site.':data.status==='Reopened'?'Officer review requested.':data.status==='Repair Completed'?'Awaiting Resident Verification':nextAction[stages.indexOf(data.status)]}</p>
+    <p className="text-sm">Auto-refresh every 3 seconds</p>
+  </div>}
+    <section className="record">
     <small>{fresh?'Report submitted':'Complaint record'}</small>
     <h1>{data?.category||'Track a report'}</h1>
     <code>{refId}</code>
@@ -89,7 +102,7 @@ function Track({refId,fresh}:{refId:string,fresh:boolean}){
       <button className="outlineBtn" onClick={async()=>{
         try{await navigator.clipboard.writeText(link);setCopy('Link copied')}
         catch{window.prompt('Copy tracking link',link)}
-      }}><Copy/>{copy}</button>
+      }}><Copy/><span aria-live="polite">{copy}</span></button>
       <button className="outlineBtn" disabled={loading} onClick={refresh}><RefreshCw/>Refresh</button>
     </div>
     {error&&<p role="alert">{error} {data?'Showing last known status.':''}</p>}
@@ -99,15 +112,14 @@ function Track({refId,fresh}:{refId:string,fresh:boolean}){
       <Resident data={data} update={setData}/>
       {data.lifetime.repair&&<Evidence history={data}/>}
       <h2>Maintenance record</h2>
-      <ol>{data.events.map((event,i)=><li key={event.status}><Check/><b>{event.status}</b>
-        <time>{new Date(event.at).toLocaleString('en-IN')}</time>
-        <p>{i>0&&event===[...data.events].reverse().find(e=>stages.includes(e.status))&&<strong>Latest officer update · </strong>}{event.note}</p></li>)}</ol>
+      <Events events={data.events} linked={data.linked}/>
     </>}
-  </section><aside>{data&&<div className="summary" aria-live="polite">
-    <small>Current status</small><h2>{data.status}</h2>
-    <b>Next action</b><p>{data.linked?'Follow the linked complaint.':data.status==='Verified'?'Record a condition check when you inspect the site.':data.status==='Reopened'?'Officer review requested.':data.status==='Repair Completed'?'Awaiting Resident Verification':nextAction[stages.indexOf(data.status)]}</p>
-    <p className="text-sm">Auto-refresh every 3 seconds</p>
-  </div>}<Lookup/></aside></div>
+    </section>
+    <aside>
+      {data&&<Recovery refId={data.ref}/>}
+      <Lookup/>
+    </aside>
+  </div>
 }
 
 function App(){
@@ -123,4 +135,3 @@ function App(){
   <footer>FixTrace · Local demonstration only. No reports are sent to government agencies.</footer></>
 }
 createRoot(document.getElementById('root')!).render(<App/>)
-
