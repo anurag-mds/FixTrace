@@ -60,3 +60,7 @@ li .jump svg{position:static;background:#995100}
   .brand{font-size:17px}
   .brand svg{width:24px;height:24px}
 }
+.webmcp-status{margin-top:8px}
+.webmcp-status summary{font-size:13px;font-weight:600}
+.webmcp-body{margin-top:8px;padding:12px 14px;background:white;border:1px solid var(--line);border-radius:8px;color:#17201e;font-size:13px;line-height:1.5}
+.webmcp-body code{font-size:12px;overflow-wrap:anywhere}

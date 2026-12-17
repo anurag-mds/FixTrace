@@ -13,6 +13,7 @@ import './workspace.css'
 import './analytics.css'
 import Copilot from './Copilot'
 import './copilot.css'
+import {useWebMcpTools,WebMcpStatus} from './webmcp'
 
 function Lookup(){
   return <form onSubmit={e=>{
@@ -36,6 +37,17 @@ function Report({owner,refresh}:{owner:string,refresh:()=>void}){
   const [draft,setDraft]=useState<Draft>(()=>JSON.parse(sessionStorage.getItem(storage)||'null')||
     {request_id:crypto.randomUUID(),category:categories[0],street:'',landmark:'',description:''})
   const currentDraft=useRef(draft)
+  useEffect(()=>{
+    const sync=()=>{
+      const next=JSON.parse(sessionStorage.getItem(storage)||'null')||
+        {request_id:crypto.randomUUID(),category:categories[0],street:'',landmark:'',description:''}
+      currentDraft.current=next
+      setDraft(next)
+      setError('')
+    }
+    window.addEventListener('fixtrace:draft',sync)
+    return ()=>window.removeEventListener('fixtrace:draft',sync)
+  },[storage])
   function save(next:Draft){
     currentDraft.current=next
     setDraft(next)
@@ -173,6 +185,7 @@ function Track({refId,fresh}:{refId:string,fresh:boolean}){
 function App(){
   const state=useWorkspace()
   const {user,ready,offline,last}=state
+  const webmcp=useWebMcpTools(ready,user)
   const [route,setRoute]=useState(location.hash)
   useEffect(()=>{window.onhashchange=()=>{setRoute(location.hash);window.scrollTo(0,0)}},[])
   const refId=route.split('?')[0].split('/')[1]
@@ -193,6 +206,6 @@ function App(){
     route.startsWith('#track/')&&refId?<Track refId={refId} fresh={route.endsWith('?new')}/>:
     user&&user.role!=='resident'?<Account state={state}/>:<Report owner={user?.name||'-'} refresh={state.refresh}/>}
   </main>
-  <footer>FixTrace · Local service. No automatic forwarding to government agencies.</footer></>
+  <footer><span>FixTrace · Local service. No automatic forwarding to government agencies.</span><WebMcpStatus state={webmcp}/></footer></>
 }
 createRoot(document.getElementById('root')!).render(<App/>)

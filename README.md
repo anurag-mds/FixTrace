@@ -77,6 +77,21 @@ Open http://127.0.0.1:8000/#copilot to describe a civic problem naturally in Eng
 - **Offline fallback**: `GET /api/copilot/status` reports model availability and lock state. When Ollama is unavailable, the UI switches to an offline status banner and links directly to the manual `#report` form while keeping rule-based `FT-…` reference checks active.
 - **Measured inference latencies** (`tests/copilot_live.py --cold`, `qwen3:1.7b` on local hardware): cold English `22.09 s`; warm English `3.66 s`, warm Hindi `8.16 s`, warm Hinglish `4.85 s`, warm missing-location prompt `3.48 s`, warm unsupported prompt `3.70 s`.
 
+## Browser-native WebMCP
+
+FixTrace exposes six browser-native tools via the experimental `document.modelContext` API (`frontend/webmcp.tsx`) with `AbortSignal`-bound registration lifecycles (`registerTool(tool, { signal })` and optional `waitForToolsUntil`).
+
+- **Progressive enhancement & browser compatibility**: When `document.modelContext.registerTool` is absent, FixTrace reports `Browser support unavailable` in the footer status disclosure and continues operating normally with zero polyfills or mock registries. Only Chrome/Chromium builds with the experimental `document.modelContext` WebMCP surface enabled expose native agent registration (`Tools registered`).
+- **Role-based tool availability** (registrations abort and rebuild on session change/logout, and backend endpoints enforce authorization independently):
+  - `get_civic_categories` *(Public, `readOnlyHint: true`, input: `{}`)*: Returns the canonical `categories` list from `frontend/api.ts`.
+  - `track_civic_report` *(Public, `readOnlyHint: true`, `untrustedContentHint: true`, input: `{ ref }` matching `^FT-[0-9A-F]{20}$`)*: Reads public status and chronological `events` via `GET /api/reports/{ref}` without exposing private reporter info, credentials, coordinates or photos.
+  - `explain_repair_durability` *(Public, `readOnlyHint: true`, `untrustedContentHint: true`, input: `{ ref }`)*: Returns deterministic `lifetime` bounds (`lowerBoundSeconds`, `upperBoundSeconds`, `uncertaintyWidthSeconds`), timestamps and explicit missing-observation limitations from `GET /api/reports/{ref}` without fabricating failure dates.
+  - `prepare_civic_report` *(Resident only, `readOnlyHint: false`, input: `{ category?, street?, landmark?, description? }`)*: Validates fields, verifies an active resident session, writes the draft to `sessionStorage` and updates `#report`. **Never submits or inserts a database record**—explicit human review and clicking **Submit report** are mandatory.
+  - `get_my_complaints` *(Resident only, `readOnlyHint: true`, `untrustedContentHint: true`, input: `{}`)*: Returns the signed-in resident's own complaints and notifications via `GET /api/workspace`; rejects arbitrary account arguments.
+  - `get_inspection_priorities` *(Administrator only, `readOnlyHint: true`, `untrustedContentHint: true`, input: `{ radius?, overdue?, grace?, repeat? }`)*: Returns live rule-based engineering inspection flags via `GET /api/analytics?source=live` without raw coordinates.
+- **WebMCP vs backend MCP vs Civic Copilot**: WebMCP registers client-side page tools inside the active browser tab bound to the user's current cookie session (no standalone backend MCP server, SQL access or credential exposure). By contrast, Civic Copilot is FixTrace's built-in natural-language interface backed by local Ollama `qwen3:1.7b`.
+- **Testing**: `tests/webmcp_check.py` first probes standard Playwright Chromium *without* shims to confirm genuine native capability detection and fallback operation, and separately exercises a test-only `document.modelContext` shim for all six tools, structured error responses, role/logout `AbortSignal` cleanup, duplicate-registration prevention, and draft-only preparation.
+
 ## Verification
 Build the frontend first (`npm.cmd --prefix frontend run build`) and install test tools if missing:
 

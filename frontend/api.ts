@@ -9,15 +9,20 @@ export class ApiError extends Error{
   constructor(message:string,public status:number){super(message)}
 }
 
-export async function api<T>(path:string,key='',data?:object,headers:Record<string,string>={},timeout=8000):Promise<T>{
+export async function api<T>(path:string,key='',data?:object,headers:Record<string,string>={},timeout=8000,signal?:AbortSignal):Promise<T>{
   let response
+  const limit=AbortSignal.timeout(timeout)
+  const combined=signal?(typeof AbortSignal.any==='function'?AbortSignal.any([limit,signal]):signal):limit
   try {
     response = await fetch('/api/'+path,{
-      method:data?'POST':'GET',cache:'no-store',signal:AbortSignal.timeout(timeout),
+      method:data?'POST':'GET',cache:'no-store',signal:combined,
       headers:{'Content-Type':'application/json',...headers,...(key?{Authorization:'Bearer '+key}:{})},
       body:JSON.stringify(data)
     })
-  } catch {throw new Error('Connection interrupted. Check the local server and retry.')}
+  } catch (err) {
+    if(signal?.aborted||(err instanceof DOMException&&err.name==='AbortError'))throw err
+    throw new Error('Connection interrupted. Check the local server and retry.')
+  }
   if(!response.ok){
     const error = await response.json().catch(()=>({}))
     throw new ApiError(typeof error.detail==='string'? error.detail : 'Check your entries and try again.',response.status)
