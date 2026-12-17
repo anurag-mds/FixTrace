@@ -344,7 +344,6 @@ export function WebMcpStatus({state}:{state:WebMcpState}){
       <p><b>Available tools:</b> {state.tools.length?state.tools.join(', '):'None registered in this browser.'}</p>
       {state.error&&<p role="alert">{state.error}</p>}
       <p><b>Human confirmation:</b> <code>prepare_civic_report</code> only fills your editable complaint draft. A resident must review and press Submit report.</p>
-      <p><b>Vs Civic Copilot:</b> Civic Copilot runs FixTrace’s local Qwen3 1.7B assistant via Ollama, whereas WebMCP lets external browser agents invoke structured page tools.</p>
     </div>
   </details>
 }

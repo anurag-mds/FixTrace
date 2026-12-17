@@ -68,9 +68,9 @@ export default function Copilot({state}:{state:WorkspaceState}){
       <button disabled={loading||!question.trim()||(!status.available&&!/FT-[0-9a-f]{20}/i.test(question))}>
         {loading?'Working…':'Ask FixTrace'}
       </button>
-      {!status.available&&<a className="jump" href="#report">Local model unavailable · Open manual report form →</a>}
+      {!status.available&&<a className="jump" href={user?.role==='resident'?'#report':'#account'}>{user?.role==='resident'?'Local model unavailable · Open manual report form →':'Sign in to report an issue →'}</a>}
     </form>
-    {error&&<div role="alert" className="flag">{error}<a className="jump" href="#report">Use the manual form</a></div>}
+    {error&&<div role="alert" className="flag">{error}<a className="jump" href={user?.role==='resident'?'#report':'#account'}>{user?.role==='resident'?'Use the manual form':'Sign in to report an issue'}</a></div>}
     {ref&&<div className="notice" role="status">
       <strong>Report submitted</strong>
       <code>{ref}</code>

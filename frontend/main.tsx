@@ -11,8 +11,6 @@ import {Account,useWorkspace} from './Workspace'
 import {Photo,Position,type Coordinates} from './Attachments'
 import './workspace.css'
 import './analytics.css'
-import Copilot from './Copilot'
-import './copilot.css'
 import {useWebMcpTools,WebMcpStatus} from './webmcp'
 
 function Lookup(){
@@ -150,7 +148,8 @@ function Track({refId,fresh}:{refId:string,fresh:boolean}){
   },[copy])
   return <div className="layout tracking">
     {data&&<div className="summary" role="status" aria-atomic="true">
-    <small>Current status</small><h2>{data.status}</h2>
+    <small>Current status</small><h2><span className={'status-pill '+statusClass(data.status)}>{data.status}</span></h2>
+    <div className="track-steps" aria-label={'Report progress: '+data.status}>{stages.map((stage,i)=><span key={stage} className={stages.indexOf(data.status)>=i?'step-done':''}>{stage}</span>)}</div>
     <b>Next action</b><p>{data.linked?'Follow the new report for repair updates.':data.status==='Verified'?'Record a condition check when you inspect the site.':data.status==='Reopened'?'Officer review requested.':data.status==='Repair Completed'?'Awaiting Resident Verification':nextAction[stages.indexOf(data.status)]}</p>
     <p className="text-sm">{error?'Reconnecting':'Live'} · Last sync {last}</p>
   </div>}
@@ -187,12 +186,11 @@ function App(){
   const {user,ready,offline,last}=state
   const webmcp=useWebMcpTools(ready,user)
   const [route,setRoute]=useState(location.hash)
-  useEffect(()=>{window.onhashchange=()=>{setRoute(location.hash);window.scrollTo(0,0)}},[])
+  useEffect(()=>{const syncRoute=()=>{let hash=location.hash;if(!hash)hash='#home';if((hash==='#report'||hash==='#track'||hash.startsWith('#track/'))&&(!state.ready||state.user?.role!=='resident'))hash=state.ready?'#account':'#home';if(hash!==location.hash){location.replace(location.pathname+location.search+hash);setRoute(hash)}else setRoute(hash);window.scrollTo(0,0)};window.addEventListener('hashchange',syncRoute);syncRoute();return()=>window.removeEventListener('hashchange',syncRoute)},[state.ready,state.user])
   const refId=route.split('?')[0].split('/')[1]
-  return <><header><nav><a className="brand" href="#report"><MapPinCheck/>FixTrace</a>
-    <a aria-current={!route||route==='#report'} href="#report">Report</a>
-    <a aria-current={route.startsWith('#track')} href="#track">Track</a>
-    <a aria-current={route==='#copilot'} href="#copilot">Copilot</a>
+  return <><header><nav><a className="brand" href={user?'#report':'#home'}><MapPinCheck/>FixTrace</a>
+    {user?.role==='resident'&&<a aria-current={!route||route==='#report'} href="#report">Report</a>}
+    {user?.role==='resident'&&<a aria-current={route.startsWith('#track')} href="#track">Track</a>}
     {(!user||user.role==='officer')&&<a aria-current={route==='#officer'} href="#officer"><HardHat/>Officer</a>}
     <a aria-current={route==='#account'} href="#account">{user?.role==='resident'?'My reports':'Account'}</a>
   </nav></header>
@@ -201,11 +199,13 @@ function App(){
     <span>Last sync {last||'pending'}</span></div>}
   <main key={route}>
     {!ready?<p role="status">{offline?'Reconnecting to the local server...':'Checking session...'}</p>:
-    route==='#copilot'?<Copilot state={state}/>:route==='#account'?<Account state={state}/>:route==='#example'?<Example/>:
+    route==='#home'?<section className="welcome"><small>Civic issue reporting</small><h1>Report it. Track it. Verify it.</h1><p>Send a local issue report, follow its progress, and review the repair record.</p><div className="welcome-actions"><a className="primary-link" href="#account">Sign in or register</a></div></section>:
+    route==='#account'?<Account state={state}/>:route==='#example'?<Example/>:
     route==='#officer'?<Officer state={state}/>:route==='#track'?<section className="max-w-lg mx-auto"><Lookup/></section>:
     route.startsWith('#track/')&&refId?<Track refId={refId} fresh={route.endsWith('?new')}/>:
-    user&&user.role!=='resident'?<Account state={state}/>:<Report owner={user?.name||'-'} refresh={state.refresh}/>}
+    user&&user.role!=='resident'?<Account state={state}/>:user?<Report owner={user.name} refresh={state.refresh}/>:<Account state={state}/>}
   </main>
   <footer><span>FixTrace · Local service. No automatic forwarding to government agencies.</span><WebMcpStatus state={webmcp}/></footer></>
 }
+function statusClass(status:string){return status.toLowerCase().replaceAll(' ','-')}
 createRoot(document.getElementById('root')!).render(<App/>)

@@ -79,13 +79,13 @@ export default function Officer({state}:{state:WorkspaceState}){
         </div>
         <div className="max-h-80 overflow-auto">{list.map(r=>
           <button key={r.ref} className="row" aria-pressed={current===r} onClick={()=>{select(r.ref);setAttachment(undefined)}}>
-            {r.category} · {r.street}<br/><code>{r.ref}</code><br/>{r.status}{!!r.review&&' · Engineering review'}
+            {r.category} · {r.street}<br/><code>{r.ref}</code><br/><span className={'status-pill '+r.status.toLowerCase().replaceAll(' ','-')}>{r.status}</span>{!!r.review&&' · Engineering review'}
           </button>)}
           {!current&&<p>No complaints to show.</p>}
         </div>
       </section>
       {current&&<aside className="p-6" key={current.ref+current.status}>
-        <small>{current.status}</small><h2>{current.category}</h2>
+        <small>Selected report</small><h2>{current.category}</h2><span className={'status-pill '+current.status.toLowerCase().replaceAll(' ','-')}>{current.status}</span>
         <code>{current.ref}</code>
         {!!current.review&&<p className="flag">Engineering review required. The same defect was reported after a verified repair. Inspect the site to identify why damage returned.</p>}
         <a className="jump" href={'#track/'+current.ref}>View repair history</a>
