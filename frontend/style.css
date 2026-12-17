@@ -8,8 +8,8 @@ a{height:100%;border-bottom:3px solid transparent}
 a[aria-current=true]{border-color:var(--green);color:var(--green)}
 .brand{margin-right:auto;font-size:26px;letter-spacing:-1px;font-weight:800}
 .brand svg{background:var(--green);color:white;border-radius:10px;width:40px;height:40px;padding:6px}
-main{padding:48px 0;min-height:72vh}
-.layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:7%;align-items:start}
+main{padding:48px 0;min-height:72vh;min-width:0}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:clamp(20px,4vw,48px);align-items:start;width:100%;min-width:0}
 .officer{grid-template-columns:1fr 1fr;gap:5%}
 section,aside,fieldset,select{min-width:0;overflow-wrap:anywhere}
 small,code,time{font:600 13px/1.5 Consolas,monospace}
